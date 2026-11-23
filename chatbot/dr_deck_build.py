@@ -27,6 +27,7 @@ PRETTY_SUB = {
     "EMEA GTR": "GTR EMEA", "US GTR": "GTR US", "APAC GTR": "GTR APAC",
     "APAC IMC": "IMC APAC", "EMEA IMC": "IMC EMEA",
     "APAC": "APAC",                       # consolidated: APAC DEVELOP + APAC ENTERP (dr_deck_data.CONSOLIDATED)
+    "GTR": "GTR",                         # consolidated: APAC GTR + EMEA GTR + US GTR
 }
 
 

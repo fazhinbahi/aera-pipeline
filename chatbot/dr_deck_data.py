@@ -139,6 +139,8 @@ def period_columns(cycle: Cycle) -> list[Period]:
 CONSOLIDATED: dict[str, dict] = {
     "APAC": {"members": ["APAC DEVELOP", "APAC ENTERP"], "business_segment": "3PD",
              "exclude_next_year": ["India"]},
+    # Faizan, 23 Nov 2026: GTR as a whole = the three travel-retail sub-segments
+    "GTR": {"members": ["APAC GTR", "EMEA GTR", "US GTR"], "business_segment": "GTR"},
 }
 
 
