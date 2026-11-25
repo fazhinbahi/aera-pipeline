@@ -53,3 +53,6 @@ initial_state.json
 
 # Claude Code personal settings
 .claude/settings.local.json
+
+# DR deck budget asset (extract_budget_fy.py)
+!chatbot/assets/budget_fy.csv

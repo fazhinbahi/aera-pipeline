@@ -17,6 +17,8 @@ import datetime
 from dataclasses import dataclass, field
 from typing import Optional
 
+import os
+
 import numpy as np
 import pandas as pd
 from google.cloud import bigquery
@@ -835,6 +837,102 @@ def composition_from_fa(fa: FaScope, dim: str, cycle: Cycle, key: str = "adjfc",
               + (f" {cycle.next_year} excludes {', '.join(fa.excluded_ny)}." if fa.excluded_ny else "")),
         dim=dim, year=y, detail=detail, grouped=grouped,
     )
+
+
+# ── 1c. Forecast vs Budget (next year) by country x category ──────────────────
+# Faizan, 25 Nov 2026 (DR Tool_Updated EMEA DEV oct.xlsx, tab 'EMEAD JC (2)',
+# "Forecast vs Budget 2027"): Source and Adj. Forecast per country x category
+# from the Aera screen rows, Budget from the DR Tool's budget tab (extracted
+# by extract_budget_fy.py into assets/budget_fy.csv), BB = Adj FC − Source,
+# Gap = Adj FC − Budget. Shown right after the Unconstrained Demand Plan.
+BUDGET_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "budget_fy.csv")
+
+
+@dataclass
+class BudgetGap:
+    title: str
+    year: int
+    table: pd.DataFrame      # Market, Category, Source, BB, Adj FC, Budget, Gap, Pct, kind (row|subtotal|total)
+    note: str
+    budget_source: str = ""
+
+
+def load_budget_fy(sub_segment: str, year: int) -> tuple[dict, str]:
+    """{(country, category): budget} for the scope's real sub-segments and year,
+    and the workbook the figures came from ('' when the asset has none)."""
+    if not os.path.exists(BUDGET_CSV):
+        return {}, ""
+    df = pd.read_csv(BUDGET_CSV)
+    df = df[(df["sub_segment"].isin(members_of(sub_segment))) & (df["year"] == year)]
+    if df.empty:
+        return {}, ""
+    out: dict = {}
+    for r in df.itertuples():
+        out[(r.country, r.category)] = out.get((r.country, r.category), 0.0) + float(r.budget)
+    src = sorted(set(df["source_file"].astype(str)))
+    return out, ", ".join(src)
+
+
+def fetch_budget_gap(sub_segment: str, countries: list[str], cycle: Cycle) -> Optional[BudgetGap]:
+    """The DR Tool's 'Forecast vs Budget <next year>' table for the scope, or
+    None when no budget is loaded for it. Countries largest first by Adj. FC,
+    categories within a country likewise; a country subtotal after each block
+    and a grand total last."""
+    ny = cycle.next_year
+    budget, src = load_budget_fy(sub_segment, ny)
+    budget = {k: v for k, v in budget.items() if k[0] in set(countries)}
+    if not budget:
+        return None
+    params = _scope_params(sub_segment, countries)
+    try:
+        df = _run(f"""
+            SELECT Country_Name, Category, Line, SUM(Value) AS v, MAX(fetch_date) AS fetch_date FROM (
+                SELECT * FROM {_t('fa_screen_rows')}
+                WHERE Sub_Segments IN UNNEST(@sub_segments) AND Country_Name IN UNNEST(@countries)
+                  AND Category != '' AND Period = 'NEXT_YEAR_TOTAL'
+                  AND Line IN ('Source Forecast*', 'Adj. Forecast ("FC")*')
+                QUALIFY fetch_date = MAX(fetch_date) OVER (PARTITION BY Sub_Segments, Country_Name, Category))
+            GROUP BY 1, 2, 3
+        """, params)
+    except Exception:
+        df = pd.DataFrame(columns=["Country_Name", "Category", "Line", "v", "fetch_date"])
+    cells: dict = {}
+    for k, b in budget.items():
+        cells.setdefault(k, {"source": 0.0, "adjfc": 0.0, "budget": 0.0})["budget"] += b
+    fetch_date = None
+    for r in df.itertuples():
+        key = "source" if str(r.Line).startswith("Source") else "adjfc"
+        cells.setdefault((r.Country_Name, r.Category), {"source": 0.0, "adjfc": 0.0, "budget": 0.0})[key] += float(r.v)
+        fetch_date = max(fetch_date, pd.to_datetime(r.fetch_date).date()) if fetch_date else pd.to_datetime(r.fetch_date).date()
+    cells = {k: v for k, v in cells.items() if max(abs(v["source"]), abs(v["adjfc"]), abs(v["budget"])) >= 0.5}
+    if not cells:
+        return None
+    by_country: dict = {}
+    for (c, cat), v in cells.items():
+        by_country.setdefault(c, {})[cat] = v
+    order = sorted(by_country, key=lambda c: -sum(v["adjfc"] for v in by_country[c].values()))
+
+    def _row(market, category, s, a, b, kind):
+        return {"Market": market, "Category": category, "Source": s, "BB": a - s, "Adj FC": a, "Budget": b,
+                "Gap": a - b, "Pct": ((a - b) / b if abs(b) >= 0.5 else np.nan), "kind": kind}
+
+    rows = []
+    tot = {"source": 0.0, "adjfc": 0.0, "budget": 0.0}
+    for c in order:
+        cats = sorted(by_country[c], key=lambda cat: -by_country[c][cat]["adjfc"])
+        sub = {"source": 0.0, "adjfc": 0.0, "budget": 0.0}
+        for cat in cats:
+            v = by_country[c][cat]
+            rows.append(_row(c, cat, v["source"], v["adjfc"], v["budget"], "row"))
+            for k in sub:
+                sub[k] += v[k]; tot[k] += v[k]
+        rows.append(_row(f"{c} Total", "", sub["source"], sub["adjfc"], sub["budget"], "subtotal"))
+    rows.append(_row("Grand TOTAL", "", tot["source"], tot["adjfc"], tot["budget"], "total"))
+    tbl = pd.DataFrame(rows, columns=["Market", "Category", "Source", "BB", "Adj FC", "Budget", "Gap", "Pct", "kind"])
+    note = (f"Source Forecast and Adj. Forecast = Aera Forecast Adjustments screen, {ny} full year per country and "
+            f"category" + (f" (fetched {fetch_date:%d %b %Y})" if fetch_date else "") + f"; Budget {ny} = {src}. "
+            f"BB (ALL) = Adj. FC − Source; Gap = Adj. FC − Budget; % = Gap / Budget. Countries and categories largest first.")
+    return BudgetGap(f"Forecast vs Budget {ny}", ny, tbl, note, src)
 
 
 BRIDGE_DIMS = {

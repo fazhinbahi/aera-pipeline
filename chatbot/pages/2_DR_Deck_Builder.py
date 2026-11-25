@@ -179,6 +179,15 @@ if deck:
                 st.dataframe(shown_r, use_container_width=True)
                 for n in s.demand_plan_rtd.footnotes:
                     st.caption(n)
+            if s.budget_gap is not None:
+                g = s.budget_gap
+                st.markdown(f"**{g.title}** — by country and category (9LC)")
+                gt = g.table.drop(columns=["kind"]).copy()
+                for c in ("Source", "BB", "Adj FC", "Budget", "Gap"):
+                    gt[c] = gt[c].map(lambda v: f"{v:,.0f}")
+                gt["Pct"] = gt["Pct"].map(lambda v: "" if pd.isna(v) else f"{v:+.1%}")
+                st.dataframe(gt, use_container_width=True, hide_index=True)
+                st.caption(g.note)
             for b in s.bridges:
                 st.markdown(f"**{b.title}**")
                 rows = [(b.start_label, b.start)] + list(b.steps) + [(b.end_label, b.end)]
@@ -241,7 +250,9 @@ else:
         "(Source FC, Adjusted FC, RR Actuals + Adj FC, Previous Month Consensus, Last Year, Sales Orders, "
         "Budget, LE) plus the two % rows, as two year blocks, on Aera's own month cycle; "
         "the whole sub-segment uses the screen's own total rows.\n"
-        "   A second slide repeats the table for the RTDs category (with a note when the scope has no RTDs).\n"
+        "   A second slide repeats the table for the RTDs category (with a note when the scope has no RTDs). "
+        "Where a budget is loaded for the scope (EMEA DEVELOP 2027 from the DR Tool workbook), a **Forecast vs Budget** "
+        "table by country and category follows the demand plan.\n"
         "2. **MoM Bridge** and **Adj. Forecast Split** — waterfalls from the Previous Month Consensus (N-1) to the "
         "Adjusted Forecast (N) and the split of the Adjusted Forecast, this year over next year: "
         "by country and by category for a sub-segment, by category for a single country.\n"

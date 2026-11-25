@@ -13,6 +13,7 @@ budgeted at what PowerPoint/Google Slides actually render for the font size,
 so nothing runs off the slide.
 """
 import io
+import math
 import os
 from dataclasses import dataclass, field
 from typing import Optional
@@ -83,6 +84,7 @@ class Section:
     accuracy: Optional[object] = None             # AccuracySeries (dr_deck_accuracy) – monthly WMAPE / BIAS
     accuracy_rtd: Optional[object] = None         # same, RTDS units only (second accuracy slide)
     rca: Optional[object] = None                  # RcaDrivers (dr_deck_accuracy) – top-10 offenders, replaces drivers when present
+    budget_gap: Optional[object] = None           # BudgetGap – Forecast vs Budget (next year) by country x category
     baseline_note: str = ""                       # why a different snapshot was used, if so
     cycle: Optional[object] = None                # Cycle the section was built on
     figures_note: str = "*Figures in 9LCS"
@@ -911,6 +913,104 @@ def render_composition_png(comp: Composition, width_in: float, height_in: float,
     return buf.getvalue()
 
 
+RED_NEG = RGBColor(0xC0, 0x00, 0x00)
+
+
+def _gap_num(v, pct: bool = False) -> str:
+    """DR Tool style: thousands, negatives in parentheses, blank when undefined."""
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return "–"
+    neg = v < (-0.0005 if pct else -0.5)
+    s = f"{abs(v):.1%}" if pct else f"{abs(v):,.0f}"
+    return f"({s})" if neg else s
+
+
+def _pack_blocks(blocks: list[list], cap: int) -> list[list]:
+    """Country blocks into columns of at most `cap` rows, a block never split
+    unless it is longer than a column on its own."""
+    cols: list[list] = [[]]
+    for b in blocks:
+        chunks = [b[i:i + cap] for i in range(0, len(b), cap)] if len(b) > cap else [b]
+        for ch in chunks:
+            if cols[-1] and len(cols[-1]) + len(ch) > cap:
+                cols.append([])
+            cols[-1].extend(ch)
+    return cols
+
+
+def _two_column_pages(blocks: list[list], avail: float) -> tuple[float, list[list[list]]]:
+    """(font, pages): the largest font (8 → 6 pt) at which all rows fit in two
+    side-by-side columns, cut at a country-block boundary when one lies within
+    reach of the middle, else a plain balanced cut. When even 6 pt needs more
+    than two columns, 6.5 pt block packing spread over several pages."""
+    rows = [r for b in blocks for r in b]
+    n = len(rows)
+    bounds, k = set(), 0
+    for b in blocks:
+        k += len(b)
+        bounds.add(k)
+    for font in (8.0, 7.5, 7.0, 6.5, 6.0):
+        cap = int(avail / row_height(font)) - 1
+        if n <= 2 * cap:
+            half = (n + 1) // 2
+            cands = [b for b in bounds if b <= cap and n - b <= cap]
+            cut = min(cands, key=lambda b: abs(b - half)) if cands else half
+            return font, [[rows[:cut], rows[cut:]]]
+    font = 6.5
+    cols = _pack_blocks(blocks, int(avail / row_height(font)) - 1)
+    return font, [cols[i:i + 2] for i in range(0, len(cols), 2)]
+
+
+def add_budget_gap_slide(prs: Presentation, section: Section):
+    """The DR Tool's 'Forecast vs Budget <next year>' table (Faizan, 25 Nov 2026):
+    country x category rows with Source, BB, Adj FC, Budget, Gap and % vs Budget,
+    a subtotal per country and a grand total, laid out as two side-by-side
+    tables at the largest font that fits (more slides when even 6 pt will not)."""
+    g = section.budget_gap
+    y = g.year
+    header = ["Market", "Category", f"Source FY {y}", f"BB FY {y}", f"Adj FC FY {y}", f"Budget FY {y}",
+              "Gap vs Budget", "% vs Budget"]
+    widths = [1.05, 1.25, 0.68, 0.62, 0.68, 0.68, 0.66, 0.6]
+    blocks: list[list] = [[]]
+    for r in g.table.to_dict("records"):
+        blocks[-1].append(r)
+        if r["kind"] == "subtotal":
+            blocks.append([])
+    blocks = [b for b in blocks if b]
+    font, pages = _two_column_pages(blocks, CHART_BOTTOM - CHART_TOP)
+    gap_in = 0.35
+    scale = min(1.0, ((CONTENT_W - gap_in) / 2) / sum(widths))
+    widths = [w * scale for w in widths]
+    slides = []
+    for p_i, page in enumerate(pages, 1):
+        suffix = f" ({p_i}/{len(pages)})" if len(pages) > 1 else ""
+        slide = _content_slide(prs, f"{g.title} _ {section.name}{suffix}", section.figures_note)
+        left = MARGIN_L
+        for col in page:
+            tbl = _table(slide, len(col) + 1, len(header), left, CHART_TOP, widths, row_height(font))
+            for c, text in enumerate(header):
+                _cell(tbl.cell(0, c), text, size=font, bold=True, color=WHITE, fill=NAVY_TOTAL,
+                      align=PP_ALIGN.LEFT if c < 2 else PP_ALIGN.RIGHT)
+            for r_i, r in enumerate(col, start=1):
+                kind = r["kind"]
+                bold = kind != "row"
+                fill = NAVY_TOTAL if kind == "total" else (BLUE_BODY if kind == "subtotal" else None)
+                base = WHITE if kind == "total" else INK
+                vals = [r["Market"], r["Category"], _gap_num(r["Source"]), _gap_num(r["BB"]), _gap_num(r["Adj FC"]),
+                        _gap_num(r["Budget"]), _gap_num(r["Gap"]), _gap_num(r["Pct"], pct=True)]
+                raw = [None, None, r["Source"], r["BB"], r["Adj FC"], r["Budget"], r["Gap"], r["Pct"]]
+                for c, text in enumerate(vals):
+                    neg = raw[c] is not None and not (isinstance(raw[c], float) and math.isnan(raw[c])) \
+                        and raw[c] < (-0.0005 if c == 7 else -0.5)
+                    color = RED_NEG if (neg and kind != "total") else base
+                    _cell(tbl.cell(r_i, c), text, size=font, bold=bold, color=color, fill=fill,
+                          align=PP_ALIGN.LEFT if c < 2 else PP_ALIGN.RIGHT)
+            left += sum(widths) + gap_in
+        _footnote(slide, g.note)
+        slides.append(slide)
+    return slides
+
+
 def _appendix_table_slide(prs: Presentation, title: str, header: list[str], rows: list[list[str]],
                           col_widths: list[float], figures_note: Optional[str], note: str,
                           bold_first: bool = False):
@@ -1156,6 +1256,8 @@ def build_deck(deck_title: str, sections: list[Section], cycle_label: str, cycle
     for s in sections:
         if s.demand_plan is not None:
             add_demand_plan_slide(prs, s, scope_codes.get(s.name, ""), cycle_year, next_year)
+        if s.budget_gap is not None:
+            add_budget_gap_slide(prs, s)                     # Forecast vs Budget, right after the demand plan
         # The RTDs slide is always there (Faizan, 6 Nov 2026), so every deck has the
         # same structure; markets without RTD products get the slide with a note.
         if s.demand_plan_rtd is not None:
