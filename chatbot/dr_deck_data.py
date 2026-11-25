@@ -783,6 +783,8 @@ class Composition:
     year: int = 0
     detail: list = field(default_factory=list)   # every part, when the chart folded the small ones
     grouped: int = 0                              # how many parts sit in the 'Other (...)' bar
+    labels: dict = field(default_factory=dict)   # part -> short axis label (customer split: first customer +n)
+    markets: dict = field(default_factory=dict)  # part -> the market it belongs to (customer split)
 
 
 # Faizan, 17 Nov 2026 (EMEA ENTERP's 37-country split was unreadable): a split
@@ -956,32 +958,49 @@ class BudgetByCountry:
     compositions: list = field(default_factory=list)   # Composition per year: the split at the sheet's grouping
 
 
+def _customer_label(customers: str, max_len: int = 30) -> str:
+    """Axis label for a sheet row: its first customer (cut at `max_len`) and
+    '+n' for the others the same cell lists."""
+    parts = [p.strip() for p in str(customers).split(",") if p.strip()]
+    if not parts:
+        return ""
+    first = parts[0] if len(parts[0]) <= max_len else parts[0][:max_len - 1].rstrip() + "…"
+    return first + (f" +{len(parts) - 1}" if len(parts) > 1 else "")
+
+
 def _compositions_from_sheet(tbl: pd.DataFrame, cycle: Cycle, src: str, screen_note: str) -> list:
     """Faizan, 25 Nov 2026: the Adj. Forecast Split waterfall again, but with one
-    bar per market as the planner's sheet groups the customers (Russia = LBSC
-    GMBH, Africa (East) = Indu World…), this year on top of next year, folding
-    the small ones like the country split does."""
+    bar per CUSTOMER row of the planner's sheet (LBSC GMBH, ALCOBRANDS SA, Indu
+    World…; a cell listing several customers is one bar labelled 'first +n'),
+    this year on top of next year, folding the small ones like the country
+    split does. Parts are keyed by the sheet's full Customer(s) text (appendix
+    and Excel); `labels` carries the short axis label, `markets` the market."""
     out = []
     body = tbl[tbl["kind"] == "row"]
     for y, col in ((cycle.year, "Aera CY"), (cycle.next_year, "Aera NY")):
-        parts = sorted(((str(n), float(v)) for n, v in body[["Country", col]].itertuples(index=False, name=None)),
-                       key=lambda kv: -abs(kv[1]))
-        parts = [(n, v) for n, v in parts if abs(v) >= 0.5]
-        total = sum(v for _, v in parts)
+        rows = []
+        for mk, cust, v in body[["Country", "Customers", col]].itertuples(index=False, name=None):
+            name = str(cust).strip() or f"(no customer listed) {mk}"
+            rows.append((name, str(mk), float(v)))
+        rows = sorted((r for r in rows if abs(r[2]) >= 0.5), key=lambda r: -abs(r[2]))
+        total = sum(v for *_, v in rows)
         if abs(total) < 0.5:
             continue
+        parts = [(n, v) for n, _, v in rows]
         detail, grouped = [], 0
         if len(parts) > SPLIT_MAX_BARS:
             detail = list(parts)
             shown, folded = parts[:SPLIT_SHOWN], parts[SPLIT_SHOWN:]
             grouped = len(folded)
-            parts = shown + [(f"Other ({grouped} markets)", sum(v for _, v in folded))]
+            parts = shown + [(f"Other ({grouped} customers)", sum(v for _, v in folded))]
         out.append(Composition(
             title=f"Adj. Forecast {y} FY split – by Customer",
             total_label=f"Forecast N\n{y} FY", total=total, parts=parts,
             note=(f"Forecast N = Aera forecast {y} as in the planner's Budget by Country sheet ({src}); each bar is "
-                  f"one market as the sheet groups its customers, so the bars add up to the sheet's total.{screen_note}"),
-            dim="customer", year=y, detail=detail, grouped=grouped))
+                  f"one customer row of the sheet ('+n' = the other customers listed in the same row), so the bars "
+                  f"add up to the sheet's total.{screen_note}"),
+            dim="customer", year=y, detail=detail, grouped=grouped,
+            labels={n: _customer_label(n) for n, _, _ in rows}, markets={n: m for n, m, _ in rows}))
     return out
 
 

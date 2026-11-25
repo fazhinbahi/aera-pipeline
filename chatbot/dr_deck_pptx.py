@@ -834,7 +834,8 @@ def render_composition_png(comp: Composition, width_in: float, height_in: float,
     import matplotlib.pyplot as plt
     from matplotlib.ticker import FuncFormatter
 
-    raw_cats = [comp.total_label] + [lbl for lbl, _ in comp.parts]
+    short = getattr(comp, "labels", None) or {}
+    raw_cats = [comp.total_label] + [short.get(lbl, lbl) for lbl, _ in comp.parts]
     n = len(raw_cats)
     slot_in = width_in * 0.88 / n
     label_pt = 12 if slot_in >= 1.2 else (11 if slot_in >= 0.9 else 9.5)
@@ -844,7 +845,12 @@ def render_composition_png(comp: Composition, width_in: float, height_in: float,
                          for line in textwrap.wrap(c.replace("/", "/ "), wrap_at, break_long_words=False))
                for c in raw_cats]
     rot = 0 if all(len(line) * char_in <= slot_in * 0.98 for c in wrapped for line in c.split("\n")) else 30
-    cats = raw_cats if rot else wrapped
+    # a rotated label longer than ROT_WRAP characters (customer names) breaks into
+    # two lines so it stays inside the label band under the axis
+    ROT_WRAP = 18
+    rotated = ["\n".join(textwrap.wrap(c, ROT_WRAP, break_long_words=False)[:2])
+               if (len(c) > ROT_WRAP and "\n" not in c) else c for c in raw_cats]
+    cats = rotated if rot else wrapped
     navy, part_col, neg_col = "#1F4E79", "#5B9BD5", "#F4B183"
     total = comp.total
     bottoms, heights, colors, labels = [0.0], [total], [navy], [f"{total:,.0f}"]
@@ -903,8 +909,8 @@ def render_composition_png(comp: Composition, width_in: float, height_in: float,
     ax.set_title(comp.title, fontsize=title_pt, color="#333333", pad=8, loc="right")
     ytick_in = len(f"{y1:,.0f}") * small * 0.6 / 72 + 0.25
     lines = max(c.count("\n") + 1 for c in cats)
-    longest_in = max(len(c) for c in raw_cats) * char_in
-    xlab_in = (longest_in * 0.5 + 0.2 if rot else 0.25 * lines) + 0.15
+    longest_in = max(len(line) for c in cats for line in c.split("\n")) * char_in
+    xlab_in = (longest_in * 0.5 + 0.2 + (lines - 1) * label_pt * 1.2 / 72 if rot else 0.25 * lines) + 0.15
     fig.subplots_adjust(left=min(0.2, ytick_in / width_in), right=0.985,
                         top=1 - (title_pt * 1.3 / 72 + 0.2) / height_in,
                         bottom=min(0.4, xlab_in / height_in))
@@ -1050,7 +1056,7 @@ def add_budget_country_slide(prs: Presentation, section: Section):
     def _height(col, f):
         return 2 * row_height(f) + sum(row_height(f) + (_wrapped_lines(r["Customers"], widths[1], f) - 1) * f * 1.2 / 72
                                        for r in col)
-    font = next((f for f in (8.0, 7.5, 7.0, 6.5, 6.0) if all(_height(c, f) <= avail for c in cols)), 6.0)
+    font = next((f for f in (8.0, 7.5, 7.0, 6.5, 6.0) if all(_height(c, f) <= avail - 0.1 for c in cols)), 6.0)
     slide = _content_slide(prs, f"{g.title} _ {section.name}", section.figures_note)
     left = MARGIN_L
     for col in cols:
@@ -1073,30 +1079,35 @@ def add_budget_country_slide(prs: Presentation, section: Section):
 
 def _appendix_table_slide(prs: Presentation, title: str, header: list[str], rows: list[list[str]],
                           col_widths: list[float], figures_note: Optional[str], note: str,
-                          bold_first: bool = False):
+                          bold_first: bool = False, left_cols: int = 1, wrap_col: Optional[int] = None):
     """The full list behind a chart that folded its small parts: the rows run
     down two side-by-side tables when there are many, at the largest font
-    that fits above the footer."""
+    that fits above the footer. `wrap_col` names a text column whose long
+    entries (customer lists) wrap, so the font budget counts their extra lines."""
     slide = _content_slide(prs, title, figures_note)
     n = len(rows)
     halves = [rows[: (n + 1) // 2], rows[(n + 1) // 2:]] if n > 18 else [rows]
-    per_table = max(len(h) for h in halves) + 1
     avail = CHART_BOTTOM - CHART_TOP
-    font = next((f for f in (9.0, 8.5, 8.0, 7.5, 7.0, 6.5, 6.0) if per_table * row_height(f) <= avail), 6.0)
     gap = 0.35
     scale = min(1.0, ((CONTENT_W - gap * (len(halves) - 1)) / len(halves)) / sum(col_widths))
     widths = [w * scale for w in col_widths]
+
+    def _height(chunk, f):
+        extra = (sum(_wrapped_lines(r[wrap_col], widths[wrap_col], f) - 1 for r in chunk)
+                 if wrap_col is not None else 0)
+        return (len(chunk) + 1) * row_height(f) + extra * f * 1.2 / 72
+    font = next((f for f in (9.0, 8.5, 8.0, 7.5, 7.0, 6.5, 6.0) if all(_height(h, f) <= avail - 0.1 for h in halves)), 6.0)
     left = MARGIN_L
     for k, chunk in enumerate(halves):
         tbl = _table(slide, len(chunk) + 1, len(header), left, CHART_TOP, widths, row_height(font))
         for c, text in enumerate(header):
             _cell(tbl.cell(0, c), text, size=font, bold=True, color=WHITE, fill=NAVY_TOTAL,
-                  align=PP_ALIGN.LEFT if c == 0 else PP_ALIGN.RIGHT)
+                  align=PP_ALIGN.LEFT if c < left_cols else PP_ALIGN.RIGHT)
         for r, row in enumerate(chunk, start=1):
             bold = bold_first and k == 0 and r == 1
             for c, text in enumerate(row):
                 _cell(tbl.cell(r, c), text, size=font, bold=bold,
-                      align=PP_ALIGN.LEFT if c == 0 else PP_ALIGN.RIGHT,
+                      align=PP_ALIGN.LEFT if c < left_cols else PP_ALIGN.RIGHT,
                       fill=BLUE_BODY if (r % 2 == 0 and not bold) else None)
         left += sum(widths) + gap
     _footnote(slide, note)
@@ -1120,27 +1131,30 @@ def _split_appendix(prs: Presentation, section: Section, group: list, chart_slid
             full.setdefault(name, {})[c.year] = v
     lead = comps[0]
     order = sorted(full, key=lambda nm: (nm == "Other / Not Set", -abs(full[nm].get(lead.year, 0.0))))
-    is_country = lead.dim != "category"          # 'country' and the sheet's 'customer' grouping are markets
-    header = [{"country": "Country", "category": "Category"}.get(lead.dim, "Market")]
+    customer = lead.dim == "customer"            # the planner's sheet: full customer text + its market
+    markets = getattr(lead, "markets", None) or {}
+    header = [{"country": "Country", "category": "Category", "customer": "Customer(s)"}.get(lead.dim, "Market")]
+    header += ["Market"] if customer else []
     for c in comps:
         header += [f"Adj. FC {c.year} FY", "Share"]
-    rows = [["Forecast N (total)"] + sum([[fmt_int(c.total), "100%"] for c in comps], [])]
+    rows = [["Forecast N (total)"] + ([""] if customer else []) + sum([[fmt_int(c.total), "100%"] for c in comps], [])]
     for name in order:
-        row = [name]
+        row = [name] + ([markets.get(name, "")] if customer else [])
         for c in comps:
             v = full[name].get(c.year)
             row += [fmt_int(v) if v is not None else "–",
                     f"{v / c.total:.1%}" if (v is not None and c.total) else "–"]
         rows.append(row)
     n_parts = len([nm for nm in order if nm != "Other / Not Set"])
-    unit = "markets" if is_country else "categories"
-    widths = [2.1] + [1.05, 0.75] * len(comps)
+    unit = {"category": "categories", "customer": "customers"}.get(lead.dim, "markets")
+    widths = ([3.3, 1.0] if customer else [2.1]) + [1.05, 0.75] * len(comps)
     appendix = _appendix_table_slide(
         prs, f"{title} (all {n_parts} {unit})", header, rows, widths, section.figures_note,
         f"Every {unit[:-1]} behind the split waterfall, largest first by {lead.year}; "
         f"the chart shows the {len(lead.parts) - (1 if lead.grouped else 0)} largest and folds the other "
-        f"{lead.grouped} into one bar. Shares are of each year's Forecast N total.",
-        bold_first=True)
+        f"{lead.grouped} into one bar. Shares are of each year's Forecast N total."
+        + (" A row listing several customers is one bar on the chart." if customer else ""),
+        bold_first=True, left_cols=2 if customer else 1, wrap_col=0 if customer else None)
     _link_pair(chart_slide, appendix, f"All {n_parts} {unit} →")
     return appendix
 
@@ -1192,7 +1206,7 @@ def add_composition_slides(prs: Presentation, section: Section, comps: Optional[
         note = comp.note.replace(f"{comp.year} full year", f"{years} full year") if years else comp.note
         note += " Labels show the amount and its share of the total."
         if any(c.grouped for c in group):
-            unit = "categories" if comp.dim == "category" else "markets"
+            unit = {"category": "categories", "customer": "customers"}.get(comp.dim, "markets")
             unset = any(nm == "Other / Not Set" for c in group for nm, _ in c.detail)
             note += (f" The smaller {unit} are one 'Other' bar" + (" (with the rows the screen leaves Not Set)" if unset else "")
                      + "; the next slide lists every one.")

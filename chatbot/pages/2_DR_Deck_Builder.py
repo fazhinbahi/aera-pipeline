@@ -214,14 +214,14 @@ if deck:
                 st.dataframe(gt, use_container_width=True, hide_index=True)
                 st.caption(g.note)
                 for c in g.compositions:
-                    st.markdown(f"**{c.title}** — one bar per market of the sheet")
+                    st.markdown(f"**{c.title}** — one bar per customer row of the sheet")
                     rows = [(c.total_label.replace("\n", " "), c.total, 1.0)] + \
                            [(lbl, v, (v / c.total if c.total else 0.0)) for lbl, v in c.parts]
                     cdf = pd.DataFrame(rows, columns=["Part", "9LC", "Share"])
                     cdf["9LC"] = cdf["9LC"].map(lambda v: f"{v:,.0f}"); cdf["Share"] = cdf["Share"].map(lambda v: f"{v:.0%}")
                     st.dataframe(cdf, use_container_width=True, hide_index=True)
-                    st.caption(c.note + (f" {c.grouped} smaller markets are folded into the 'Other' bar on the slide; "
-                                         "the appendix slide lists every one." if c.grouped else ""))
+                    st.caption(c.note + (f" {c.grouped} smaller customers are folded into the 'Other' bar on the slide; "
+                                         "the appendix slide lists every one with its market." if c.grouped else ""))
             if s.npd is not None:
                 st.markdown("**NPD tracking**")
                 st.caption(s.npd.note)
