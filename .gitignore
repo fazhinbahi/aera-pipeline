@@ -56,3 +56,4 @@ initial_state.json
 
 # DR deck budget asset (extract_budget_fy.py)
 !chatbot/assets/budget_fy.csv
+!chatbot/assets/budget_by_country.csv

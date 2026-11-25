@@ -85,6 +85,7 @@ class Section:
     accuracy_rtd: Optional[object] = None         # same, RTDS units only (second accuracy slide)
     rca: Optional[object] = None                  # RcaDrivers (dr_deck_accuracy) – top-10 offenders, replaces drivers when present
     budget_gap: Optional[object] = None           # BudgetGap – Forecast vs Budget (next year) by country x category
+    budget_country: Optional[object] = None       # BudgetByCountry – the planner's Budget by Country sheet
     baseline_note: str = ""                       # why a different snapshot was used, if so
     cycle: Optional[object] = None                # Cycle the section was built on
     figures_note: str = "*Figures in 9LCS"
@@ -1011,6 +1012,65 @@ def add_budget_gap_slide(prs: Presentation, section: Section):
     return slides
 
 
+def _wrapped_lines(text: str, width_in: float, font_pt: float) -> int:
+    """Lines a renderer needs for `text` in a cell `width_in` wide at `font_pt`
+    (average glyph 0.58 em – customer names run in capitals – and 6 pt of cell
+    margins), wrapping at spaces."""
+    per_line = max(1, int((width_in - 6 / 72) / (font_pt * 0.58 / 72)))
+    lines, cur = 1, 0
+    for w in str(text).split():
+        n = len(w) + (1 if cur else 0)
+        if cur and cur + n > per_line:
+            lines += 1
+            cur = len(w)
+        else:
+            cur += n
+    return lines
+
+
+def add_budget_country_slide(prs: Presentation, section: Section):
+    """The planner's 'Budget by Country' sheet (Faizan, 25 Nov 2026 – EMEA ENTERP):
+    one row per market with its customers, the Aera forecast of both years, the
+    Budget (9LC) and the absolute / % difference, TOTAL last, as two side-by-side
+    tables at the largest font whose rows – customer lists wrapped – fit on the
+    one slide. Follows the Adj. Forecast Split by Category."""
+    g = section.budget_country
+    cy, ny = g.year - 1, g.year
+    header = ["Country", "Customer(s)", f"Aera FC {cy}", f"Budget FC {ny} (9LC)", f"Aera FC {ny}",
+              "Abs Diff", "% Diff vs Budget"]
+    widths = [0.95, 2.55, 0.6, 0.72, 0.6, 0.58, 0.62]
+    gap_in = 0.3
+    scale = min(1.0, ((CONTENT_W - gap_in) / 2) / sum(widths))
+    widths = [w * scale for w in widths]
+    recs = g.table.to_dict("records")
+    half = (len(recs) + 1) // 2
+    cols = [recs[:half], recs[half:]]
+    avail = CHART_BOTTOM - CHART_TOP
+
+    def _height(col, f):
+        return 2 * row_height(f) + sum(row_height(f) + (_wrapped_lines(r["Customers"], widths[1], f) - 1) * f * 1.2 / 72
+                                       for r in col)
+    font = next((f for f in (8.0, 7.5, 7.0, 6.5, 6.0) if all(_height(c, f) <= avail for c in cols)), 6.0)
+    slide = _content_slide(prs, f"{g.title} _ {section.name}", section.figures_note)
+    left = MARGIN_L
+    for col in cols:
+        tbl = _table(slide, len(col) + 1, len(header), left, CHART_TOP, widths, row_height(font))
+        for c, text in enumerate(header):
+            _cell(tbl.cell(0, c), text, size=font, bold=True, color=WHITE, fill=NAVY_TOTAL,
+                  align=PP_ALIGN.LEFT if c < 2 else PP_ALIGN.RIGHT)
+        for r_i, r in enumerate(col, start=1):
+            total = r["kind"] == "total"
+            fill = NAVY_TOTAL if total else (BLUE_BODY if r_i % 2 == 0 else None)
+            vals = [r["Country"], r["Customers"], _gap_num(r["Aera CY"]), _gap_num(r["Budget"]),
+                    _gap_num(r["Aera NY"]), _gap_num(r["Abs Diff"]), _gap_num(r["Pct"], pct=True)]
+            for c, text in enumerate(vals):
+                _cell(tbl.cell(r_i, c), text, size=font, bold=total, color=WHITE if total else INK, fill=fill,
+                      align=PP_ALIGN.LEFT if c < 2 else PP_ALIGN.RIGHT)
+        left += sum(widths) + gap_in
+    _footnote(slide, g.note)
+    return slide
+
+
 def _appendix_table_slide(prs: Presentation, title: str, header: list[str], rows: list[list[str]],
                           col_widths: list[float], figures_note: Optional[str], note: str,
                           bold_first: bool = False):
@@ -1060,8 +1120,8 @@ def _split_appendix(prs: Presentation, section: Section, group: list, chart_slid
             full.setdefault(name, {})[c.year] = v
     lead = comps[0]
     order = sorted(full, key=lambda nm: (nm == "Other / Not Set", -abs(full[nm].get(lead.year, 0.0))))
-    is_country = lead.dim == "country"
-    header = ["Country" if is_country else "Category"]
+    is_country = lead.dim != "category"          # 'country' and the sheet's 'customer' grouping are markets
+    header = [{"country": "Country", "category": "Category"}.get(lead.dim, "Market")]
     for c in comps:
         header += [f"Adj. FC {c.year} FY", "Share"]
     rows = [["Forecast N (total)"] + sum([[fmt_int(c.total), "100%"] for c in comps], [])]
@@ -1116,11 +1176,13 @@ def _bridge_appendix(prs: Presentation, section: Section, group: list, chart_sli
     return appendix
 
 
-def add_composition_slides(prs: Presentation, section: Section):
-    """One slide per split waterfall (Adj. Forecast FY total → categories / countries);
+def add_composition_slides(prs: Presentation, section: Section, comps: Optional[list] = None):
+    """One slide per split waterfall (Adj. Forecast FY total → categories / countries,
+    or the markets of the planner's Budget by Country sheet when `comps` is given);
     a chart that folded its small parts is followed by an appendix slide with all of them."""
     slides = []
-    for group in _stack_by_dim([c for c in section.compositions if c is not None]):
+    comps = section.compositions if comps is None else comps
+    for group in _stack_by_dim([c for c in comps if c is not None]):
         comp = group[0]
         suffix = comp.title.split("–")[-1].strip() if "–" in comp.title else ""
         title = f"Adj. Forecast Split _ {section.name}" + (f" – {suffix}" if suffix else "")
@@ -1130,7 +1192,7 @@ def add_composition_slides(prs: Presentation, section: Section):
         note = comp.note.replace(f"{comp.year} full year", f"{years} full year") if years else comp.note
         note += " Labels show the amount and its share of the total."
         if any(c.grouped for c in group):
-            unit = "markets" if comp.dim == "country" else "categories"
+            unit = "categories" if comp.dim == "category" else "markets"
             unset = any(nm == "Other / Not Set" for c in group for nm, _ in c.detail)
             note += (f" The smaller {unit} are one 'Other' bar" + (" (with the rows the screen leaves Not Set)" if unset else "")
                      + "; the next slide lists every one.")
@@ -1272,6 +1334,10 @@ def build_deck(deck_title: str, sections: list[Section], cycle_label: str, cycle
             add_bridge_slide(prs, s)
         if s.compositions:
             add_composition_slides(prs, s)                   # total → categories, right after the bridge
+        if s.budget_country is not None:
+            add_budget_country_slide(prs, s)                 # the planner's Budget by Country sheet, after the splits
+            if s.budget_country.compositions:                # … and the split waterfall at the sheet's grouping
+                add_composition_slides(prs, s, comps=s.budget_country.compositions)
         if s.npd is not None:
             add_npd_slides(prs, s, cycle_year, next_year)      # one monthly Innovations slide
         add_accuracy_slide(prs, s)

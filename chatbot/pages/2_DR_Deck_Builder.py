@@ -204,6 +204,24 @@ if deck:
                 st.dataframe(cdf, use_container_width=True, hide_index=True)
                 st.caption(c.note + (f" {c.grouped} smaller parts are folded into the 'Other' bar on the slide; "
                                      "the appendix slide and the Excel split sheet list every one." if c.grouped else ""))
+            if s.budget_country is not None:
+                g = s.budget_country
+                st.markdown(f"**{g.title}** — the planner's sheet (9LC), one slide after the split by category")
+                gt = g.table.drop(columns=["kind"]).copy()
+                for c in ("Aera CY", "Budget", "Aera NY", "Abs Diff"):
+                    gt[c] = gt[c].map(lambda v: f"{v:,.0f}")
+                gt["Pct"] = gt["Pct"].map(lambda v: "" if pd.isna(v) else f"{v:.1%}")
+                st.dataframe(gt, use_container_width=True, hide_index=True)
+                st.caption(g.note)
+                for c in g.compositions:
+                    st.markdown(f"**{c.title}** — one bar per market of the sheet")
+                    rows = [(c.total_label.replace("\n", " "), c.total, 1.0)] + \
+                           [(lbl, v, (v / c.total if c.total else 0.0)) for lbl, v in c.parts]
+                    cdf = pd.DataFrame(rows, columns=["Part", "9LC", "Share"])
+                    cdf["9LC"] = cdf["9LC"].map(lambda v: f"{v:,.0f}"); cdf["Share"] = cdf["Share"].map(lambda v: f"{v:.0%}")
+                    st.dataframe(cdf, use_container_width=True, hide_index=True)
+                    st.caption(c.note + (f" {c.grouped} smaller markets are folded into the 'Other' bar on the slide; "
+                                         "the appendix slide lists every one." if c.grouped else ""))
             if s.npd is not None:
                 st.markdown("**NPD tracking**")
                 st.caption(s.npd.note)
@@ -255,7 +273,8 @@ else:
         "table by country and category follows the demand plan.\n"
         "2. **MoM Bridge** and **Adj. Forecast Split** — waterfalls from the Previous Month Consensus (N-1) to the "
         "Adjusted Forecast (N) and the split of the Adjusted Forecast, this year over next year: "
-        "by country and by category for a sub-segment, by category for a single country.\n"
+        "by country and by category for a sub-segment, by category for a single country. "
+        "Where the planner's **Budget by Country** sheet is loaded (EMEA ENTERP 2027), it follows the splits as one slide.\n"
         "3. **NPD tracking** — one Innovations slide: launches of the last 12 months and upcoming NMIs, month by month.\n"
         "4. **Forecast accuracy** — monthly WMAPE and BIAS at N-3 (last 18 closed months) with the last month's KPIs, "
         "from Enrique's datos_reducidos export.\n"

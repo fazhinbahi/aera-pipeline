@@ -935,6 +935,103 @@ def fetch_budget_gap(sub_segment: str, countries: list[str], cycle: Cycle) -> Op
     return BudgetGap(f"Forecast vs Budget {ny}", ny, tbl, note, src)
 
 
+# ── 1d. Forecast vs Budget (next year) by country – the planner's own sheet ───
+# Faizan, 25 Nov 2026 (EMEA_ENTERP_2027_Budget_by_Country.xlsx, tab 'Country
+# Forecast'): one row per market as the planner groups the customers (Russia =
+# LBSC GMBH, Africa (East) = Indu World, Nordics = Arcus…), the Aera forecast of
+# both years, the Budget (9LC) and the absolute / % difference, a TOTAL row last.
+# Extracted by extract_budget_by_country.py into assets/budget_by_country.csv and
+# shown as the sheet has it – its market groupings do not map onto the screen's
+# country rows – right after the Adj. Forecast Split by Category.
+BUDGET_COUNTRY_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "budget_by_country.csv")
+
+
+@dataclass
+class BudgetByCountry:
+    title: str
+    year: int
+    table: pd.DataFrame      # Country, Customers, Aera CY, Budget, Aera NY, Abs Diff, Pct, kind (row|total)
+    note: str
+    budget_source: str = ""
+    compositions: list = field(default_factory=list)   # Composition per year: the split at the sheet's grouping
+
+
+def _compositions_from_sheet(tbl: pd.DataFrame, cycle: Cycle, src: str, screen_note: str) -> list:
+    """Faizan, 25 Nov 2026: the Adj. Forecast Split waterfall again, but with one
+    bar per market as the planner's sheet groups the customers (Russia = LBSC
+    GMBH, Africa (East) = Indu World…), this year on top of next year, folding
+    the small ones like the country split does."""
+    out = []
+    body = tbl[tbl["kind"] == "row"]
+    for y, col in ((cycle.year, "Aera CY"), (cycle.next_year, "Aera NY")):
+        parts = sorted(((str(n), float(v)) for n, v in body[["Country", col]].itertuples(index=False, name=None)),
+                       key=lambda kv: -abs(kv[1]))
+        parts = [(n, v) for n, v in parts if abs(v) >= 0.5]
+        total = sum(v for _, v in parts)
+        if abs(total) < 0.5:
+            continue
+        detail, grouped = [], 0
+        if len(parts) > SPLIT_MAX_BARS:
+            detail = list(parts)
+            shown, folded = parts[:SPLIT_SHOWN], parts[SPLIT_SHOWN:]
+            grouped = len(folded)
+            parts = shown + [(f"Other ({grouped} markets)", sum(v for _, v in folded))]
+        out.append(Composition(
+            title=f"Adj. Forecast {y} FY split – by Customer",
+            total_label=f"Forecast N\n{y} FY", total=total, parts=parts,
+            note=(f"Forecast N = Aera forecast {y} as in the planner's Budget by Country sheet ({src}); each bar is "
+                  f"one market as the sheet groups its customers, so the bars add up to the sheet's total.{screen_note}"),
+            dim="customer", year=y, detail=detail, grouped=grouped))
+    return out
+
+
+def _bc_row(country: str, customers: str, a_cy, b, a_ny, kind: str) -> dict:
+    a_cy = 0.0 if pd.isna(a_cy) else float(a_cy)
+    a_ny = 0.0 if pd.isna(a_ny) else float(a_ny)
+    b = 0.0 if pd.isna(b) else float(b)
+    diff = abs(b - a_ny)
+    return {"Country": country, "Customers": customers, "Aera CY": a_cy, "Budget": b, "Aera NY": a_ny,
+            "Abs Diff": diff, "Pct": (diff / b if abs(b) >= 0.5 else np.nan), "kind": kind}
+
+
+def budget_by_country(sub_segment: str, cycle: Cycle, fa: Optional["FaScope"] = None) -> Optional[BudgetByCountry]:
+    """The planner's 'Budget by Country' sheet for the scope's sub-segment(s) and
+    next year, or None when none is loaded. Rows in the sheet's order; Abs Diff =
+    |Budget − Aera next year|, % = Abs Diff / Budget (blank without a budget); the
+    TOTAL row sums the Aera columns and keeps the sheet's own budget total when it
+    typed one in. `fa` adds the live screen totals to the note."""
+    if not os.path.exists(BUDGET_COUNTRY_CSV):
+        return None
+    cy, ny = cycle.year, cycle.next_year
+    df = pd.read_csv(BUDGET_COUNTRY_CSV)
+    df = df[(df["sub_segment"].isin(members_of(sub_segment))) & (df["year"] == ny)].copy()
+    if df.empty:
+        return None
+    df["customers"] = df["customers"].fillna("").astype(str)
+    is_total = df["country"].astype(str).str.upper() == "TOTAL"
+    body = df[~is_total]
+    rows = [_bc_row(str(r.country), r.customers, r.aera_cy, r.budget, r.aera_ny, "row") for r in body.itertuples()]
+    rows_b = float(body["budget"].fillna(0).sum())
+    sheet_total = df[is_total]["budget"].dropna()
+    b_tot = float(sheet_total.iloc[0]) if len(sheet_total) else rows_b
+    rows.append(_bc_row("TOTAL", "", body["aera_cy"].fillna(0).sum(), b_tot, body["aera_ny"].fillna(0).sum(), "total"))
+    tbl = pd.DataFrame(rows, columns=["Country", "Customers", "Aera CY", "Budget", "Aera NY", "Abs Diff", "Pct", "kind"])
+    src = ", ".join(sorted(set(df["source_file"].astype(str))))
+    when = ", ".join(sorted(set(df["extracted"].astype(str))))
+    note = (f"Budget {ny} (9LC) and the Aera forecast columns as in {src} (loaded {when}); markets are the sheet's own "
+            f"customer groupings, so they do not match the screen's country rows one to one. "
+            f"Abs Diff = |Budget − Aera {ny}|; % = Abs Diff / Budget.")
+    if abs(b_tot - rows_b) >= 0.5:
+        note += f" The sheet's TOTAL budget ({b_tot:,.0f}) is {b_tot - rows_b:+,.0f} vs the listed markets."
+    t = (fa.totals.get("adjfc") or {}) if fa is not None else {}
+    screen_note = ""
+    if t:
+        screen_note = (f" Aera screen total now (fetched {fa.fetch_date:%d %b %Y}): Adj. FC {cy} "
+                       f"{t.get('CURRENT_YEAR_TOTAL', 0):,.0f} / {ny} {t.get('NEXT_YEAR_TOTAL', 0):,.0f}.")
+    comps = _compositions_from_sheet(tbl, cycle, src, screen_note)
+    return BudgetByCountry(f"Forecast vs Budget {ny} by Country", ny, tbl, note + screen_note, src, comps)
+
+
 BRIDGE_DIMS = {
     "country":  ("Country_Name", "by Country"),
     "category": ("Category_Grouper_Description_Z", "by Category"),

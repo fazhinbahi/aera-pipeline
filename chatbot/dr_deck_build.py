@@ -15,7 +15,7 @@ from typing import Callable, Optional
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dr_deck_data import (Cycle, bridge_from_fa, composition_from_fa, demand_plan_from_fa, fetch_bridge,
-                          fetch_budget_gap, fetch_demand_plan, fetch_fa_rows, fetch_n3_drivers,
+                          budget_by_country, fetch_budget_gap, fetch_demand_plan, fetch_fa_rows, fetch_n3_drivers,
                           fetch_npd_tracking, fetch_scope_map, pick_baseline)
 from dr_deck_pptx import Section, build_deck
 
@@ -101,6 +101,7 @@ def build_sections(business_segment: str, sub_segment: str, countries: list[str]
         why = ""
         dp_rtd = None
         gap = None
+        bc = None
         comps: list = []
         if fa is not None:
             # Preferred: the Forecast Adjustments screen rows, Aera's own cycle
@@ -121,6 +122,17 @@ def build_sections(business_segment: str, sub_segment: str, countries: list[str]
                 log(f"{name}: Forecast vs Budget unavailable ({e})")
             if gap is not None:
                 log(f"{name}: Forecast vs Budget {gap.year} table ({len(gap.table)} rows, budget from {gap.budget_source})")
+            # The planner's own 'Budget by Country' sheet (assets/budget_by_country.csv via
+            # extract_budget_by_country.py), whole sub-segment only: its market groupings
+            # do not follow the screen's country filter
+            if set(cs) >= set(all_countries):
+                try:
+                    bc = budget_by_country(sub_segment, cycle, fa)
+                except Exception as e:
+                    log(f"{name}: Budget by Country unavailable ({e})")
+                if bc is not None:
+                    log(f"{name}: {bc.title} ({len(bc.table) - 1} markets, from {bc.budget_source}) "
+                        f"+ split by customer ({len(bc.compositions)} charts)")
             # bridges and split waterfalls: this year and next year of each dimension,
             # stacked on one slide (Faizan, 8 Nov 2026)
             bridges = []
@@ -157,7 +169,7 @@ def build_sections(business_segment: str, sub_segment: str, countries: list[str]
             log(f"{name}: accuracy series unavailable ({e})")
         sections.append(Section(name=name, demand_plan=dp, demand_plan_rtd=dp_rtd, npd=npd, drivers=drv,
                                 bridges=bridges, compositions=comps, accuracy=acc, accuracy_rtd=acc_rtd, rca=rca,
-                                budget_gap=gap, baseline_note=why, cycle=cycle))
+                                budget_gap=gap, budget_country=bc, baseline_note=why, cycle=cycle))
     return sections
 
 
@@ -208,7 +220,10 @@ def build_xlsx(sections: list[Section]) -> bytes:
             if s.budget_gap is not None:
                 s.budget_gap.table.drop(columns=["kind"]).round(3).to_excel(
                     xw, sheet_name=_sheet(f"{stem} vs Budget"), index=False)
-            for c in s.compositions:
+            if s.budget_country is not None:
+                s.budget_country.table.drop(columns=["kind"]).round(4).to_excel(
+                    xw, sheet_name=_sheet(f"{stem} Budget by Ctry"), index=False)
+            for c in s.compositions + (s.budget_country.compositions if s.budget_country is not None else []):
                 what = c.title.split("by ")[-1] if "by " in c.title else "split"
                 rows = [(c.total_label.replace("\n", " "), c.total, 1.0)] + \
                        [(lbl, v, (v / c.total if c.total else 0.0)) for lbl, v in (c.detail or c.parts)]
