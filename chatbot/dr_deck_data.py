@@ -1166,22 +1166,22 @@ def fetch_npd_tracking(sub_segment: str, countries: list[str],
     params = _scope_params(sub_segment, countries)
 
     oh = _run(f"""
-        SELECT Material_Number, Month_Year,
+        SELECT Material_Number, Month_Year, Country_Name AS country,
                ANY_VALUE(Sub_Brand_Description) AS sb, ANY_VALUE(Volume) AS vol,
                ANY_VALUE(NULLIF(NULLIF(TRIM(UPC_Code), ''), 'Not Set')) AS upc,
                SUM(Order_Qty_9LC) AS so
         FROM {_t('order_history_raw')}
         WHERE Sub_Segments IN UNNEST(@sub_segments) AND Country_Name IN UNNEST(@countries)
-        GROUP BY 1, 2
+        GROUP BY 1, 2, 3
     """, params)
     fc = _run(f"""
-        SELECT Material_Number, Month_Year,
+        SELECT Material_Number, Month_Year, Country_Name AS country,
                ANY_VALUE(Sub_Brand_Long_Description) AS sb, ANY_VALUE(Volume) AS vol,
                SUM(Adjusted_FC) AS adjfc
         FROM {_t('adjfc_raw')}
         WHERE Sub_Segments IN UNNEST(@sub_segments) AND Country_Name IN UNNEST(@countries)
           AND NOT (Country_Name IN UNNEST(@excl_ny) AND Month_Year LIKE '% {int(ny)}')
-        GROUP BY 1, 2
+        GROUP BY 1, 2, 3
     """, params)
 
     def _date(s):
@@ -1194,6 +1194,19 @@ def fetch_npd_tracking(sub_segment: str, countries: list[str],
     fc["d"] = fc["Month_Year"].map(_date)
     oh = oh.dropna(subset=["d"]); fc = fc.dropna(subset=["d"])
     oh = oh[oh["so"] > 0]
+    # Faizan, 26 Nov 2026: a multi-market scope lists one row per SKU AND market
+    # (Country column); launches are still judged on the scope as a whole, so the
+    # set of SKUs is the same as before and only the rows split by market.
+    by_country = len(set(countries)) > 1
+    oh_c, fc_c = oh.copy(), fc.copy()
+
+    def _first_valid(s):
+        s = s.dropna()
+        return s.iloc[0] if len(s) else None
+    oh = (oh.groupby(["Material_Number", "Month_Year", "d"], as_index=False)
+            .agg(sb=("sb", _first_valid), vol=("vol", _first_valid), upc=("upc", _first_valid), so=("so", "sum")))
+    fc = (fc.groupby(["Material_Number", "Month_Year", "d"], as_index=False)
+            .agg(sb=("sb", _first_valid), vol=("vol", _first_valid), adjfc=("adjfc", "sum")))
 
     window_start = (cycle.first_open - pd.DateOffset(months=months_back)).date()
     horizon_end = (cycle.first_open + pd.DateOffset(months=12)).date()
@@ -1227,8 +1240,20 @@ def fetch_npd_tracking(sub_segment: str, countries: list[str],
     f_lbl = [f"{MONTHS[m-1]}-{str(yr)[2:]}" for m, yr in fm]
     n_lbl = [f"{MONTHS[m-1]}-{str(yr)[2:]}" for m, yr in nm]
 
-    so_map = {(r["Material_Number"], r["d"].month, r["d"].year): r["so"] for _, r in oh.iterrows()}
-    fc_map = {(r["Material_Number"], r["d"].month, r["d"].year): r["adjfc"] for _, r in fc.iterrows()}
+    src_oh, src_fc = (oh_c, fc_c) if by_country else (oh, fc)
+
+    def _key(r):
+        return ((r["Material_Number"], r["country"], r["d"].month, r["d"].year) if by_country
+                else (r["Material_Number"], r["d"].month, r["d"].year))
+    so_map = {_key(r): r["so"] for _, r in src_oh.iterrows()}
+    fc_map = {_key(r): r["adjfc"] for _, r in src_fc.iterrows()}
+    shown_months = set(am + fm + nm)
+    markets_of: dict = {}                 # SKU -> markets with an order or a forecast in the shown months
+    if by_country:
+        for df_ in (src_oh, src_fc):
+            for _, r in df_.iterrows():
+                if (r["d"].month, r["d"].year) in shown_months:
+                    markets_of.setdefault(r["Material_Number"], set()).add(r["country"])
 
     recs = []
     for sku in skus:
@@ -1238,13 +1263,17 @@ def fetch_npd_tracking(sub_segment: str, countries: list[str],
             size = "%g" % float(vol)
         except (TypeError, ValueError):
             size = "" if vol is None else str(vol)
-        rec = {"Sub brand": a.get("sb", ""), "Size (L)": size, "SKU": sku, "Note": ""}
-        for (m, yr), lbl in zip(am, a_lbl):
-            rec[lbl] = so_map.get((sku, m, yr), np.nan)
-        for (m, yr), lbl in zip(fm + nm, f_lbl + n_lbl):
-            rec[lbl] = fc_map.get((sku, m, yr), np.nan)
-        recs.append(rec)
-    cols = ["Sub brand", "Size (L)", "SKU", "Note"] + a_lbl + f_lbl + n_lbl
+        for country in (sorted(markets_of.get(sku, set())) if by_country else [None]):
+            rec = {"Sub brand": a.get("sb", ""), "Size (L)": size, "SKU": sku, "Note": ""}
+            if by_country:
+                rec["Country"] = country
+            k = (lambda m, yr: (sku, country, m, yr)) if by_country else (lambda m, yr: (sku, m, yr))
+            for (m, yr), lbl in zip(am, a_lbl):
+                rec[lbl] = so_map.get(k(m, yr), np.nan)
+            for (m, yr), lbl in zip(fm + nm, f_lbl + n_lbl):
+                rec[lbl] = fc_map.get(k(m, yr), np.nan)
+            recs.append(rec)
+    cols = ["Sub brand", "Size (L)", "SKU"] + (["Country"] if by_country else []) + ["Note"] + a_lbl + f_lbl + n_lbl
     df = pd.DataFrame(recs, columns=cols)
     if df.empty:
         return NpdTracking(df, a_lbl, f_lbl, n_lbl, "No launches in the last 12 months and no upcoming NMI forecast.")
@@ -1254,14 +1283,21 @@ def fetch_npd_tracking(sub_segment: str, countries: list[str],
     df = df.sort_values(["_vol", "Sub brand"], ascending=[False, True])
     total = df[num].sum(min_count=1)
     n_all = len(df)
+    n_skus = df["SKU"].nunique()
     shown = df.head(max_rows).drop(columns="_vol")
     sub = {c: "" for c in cols}
-    sub["Sub brand"] = f"Subtotal NMIs ({n_all} SKUs)" if n_all > max_rows else "Subtotal NMIs"
+    if by_country:
+        sub["Sub brand"] = f"Subtotal NMIs ({n_skus} SKUs, {n_all} market rows)"
+    else:
+        sub["Sub brand"] = f"Subtotal NMIs ({n_all} SKUs)" if n_all > max_rows else "Subtotal NMIs"
     for c in num:
         sub[c] = total[c]
     shown = pd.concat([shown, pd.DataFrame([sub])], ignore_index=True)
+    what = "SKU and market rows" if by_country else "SKUs"
     note = (f"Launches = first order within the last {months_back} months, plus SKUs with a forecast "
-            f"but no sales yet. {n_all} SKUs qualify" + (f"; the {max_rows} largest are shown, the subtotal covers all." if n_all > max_rows else "."))
+            f"but no sales yet." + (" One row per SKU and market." if by_country else "")
+            + f" {n_skus} SKUs qualify" + (f"; the {max_rows} largest {what} are shown, the subtotal covers all."
+                                            if n_all > max_rows else "."))
     return NpdTracking(shown, a_lbl, f_lbl, n_lbl, note)
 
 

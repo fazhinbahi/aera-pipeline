@@ -443,6 +443,9 @@ def add_npd_slides(prs: Presentation, section: Section, cycle_year: int, next_ye
               (f"FORECAST {next_year} · by month", npd.forecast_cols + [fy], TEAL_HDR, WHITE)]
     fixed = [("Sub brand", 1.6, PP_ALIGN.LEFT), ("Size (L)", 0.45, PP_ALIGN.RIGHT),
              ("SKU", 0.95, PP_ALIGN.LEFT)]
+    if "Country" in df.columns:          # multi-market scope: one row per SKU and market (Faizan, 26 Nov 2026)
+        fixed = [("Sub brand", 1.5, PP_ALIGN.LEFT), ("Size (L)", 0.38, PP_ALIGN.RIGHT),
+                 ("SKU", 0.9, PP_ALIGN.LEFT), ("Country", 0.92, PP_ALIGN.LEFT)]
     font = next((f for f in (7.0, 6.5, 6.0) if len(df) <= _rows_that_fit(f)), 6.0)
     return _npd_table_slides(prs, section, df, groups, fixed, "NPD tracking", font, _rows_that_fit(font),
                              npd.note + "  Commentary per line: see the Note column of the Excel export.")
