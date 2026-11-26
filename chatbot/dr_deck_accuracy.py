@@ -373,6 +373,7 @@ class RcaDrivers:
     bias: Optional[float]
     used: str
     note: str
+    by_country: bool = False       # slide shows the Country column (multi-market scope; Faizan, 26 Nov 2026)
 
 
 def fetch_rca_drivers(sub_segment: Optional[str], countries: list[str], lag: int = DEFAULT_LAG,

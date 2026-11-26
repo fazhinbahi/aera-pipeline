@@ -165,6 +165,8 @@ def build_sections(business_segment: str, sub_segment: str, countries: list[str]
             acc_rtd = fetch_accuracy_series(sub_segment, cs, category="RTDS")
             log(f"{name}: RTD accuracy series " + ("built" if acc_rtd is not None else "— no RTD units in the file"))
             rca = fetch_rca_drivers(sub_segment, cs)
+            if rca is not None:
+                rca.by_country = len(set(cs)) > 1      # multi-market scope: say which market each offender is in
         except Exception as e:              # the datos_reducidos tables are optional
             log(f"{name}: accuracy series unavailable ({e})")
         sections.append(Section(name=name, demand_plan=dp, demand_plan_rtd=dp_rtd, npd=npd, drivers=drv,

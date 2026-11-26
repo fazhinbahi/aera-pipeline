@@ -246,8 +246,13 @@ if deck:
                 r = s.rca
                 st.markdown(f"**N-{r.lag} drivers — biggest offenders by absolute error, {r.month_label}** · "
                             f"{r.used} · {r.items} items · Σ|F−A| {r.abs_err_total:,.0f}")
-                st.dataframe(s.rca.table.drop(columns=["Root Cause / Action", "country", "sub_segment", "group"]).round(2),
-                             use_container_width=True, hide_index=True)
+                rt = s.rca.table.drop(columns=["Root Cause / Action", "sub_segment", "group"]).round(2)
+                if getattr(r, "by_country", False):
+                    rt = rt.rename(columns={"country": "Country"})
+                    rt.insert(5, "Country", rt.pop("Country"))      # after Size, as on the slide
+                else:
+                    rt = rt.drop(columns=["country"])
+                st.dataframe(rt, use_container_width=True, hide_index=True)
                 st.caption(r.note)
             elif s.drivers is not None:
                 st.markdown(f"**N-3 drivers — {s.drivers.month_label}** · {s.drivers.lag_note}")

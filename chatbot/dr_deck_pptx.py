@@ -801,26 +801,33 @@ def add_rca_drivers_slide(prs: Presentation, section: Section):
                     f"Σ|F−A| {d.abs_err_total:,.0f} · {wm} · {bi}",
              MARGIN_L, 0.9, CONTENT_W, 0.3, size=8.5, color=MUTED, italic=True)
     df = d.table
-    cols = ["#", "UPC", "SKU", "Sub-brand", "Size", "Type", "Ordered", "Forecast", "F − A", "|F − A|",
-            "% of total error", "WMAPE", "BIAS", "Root Cause / Action"]
-    widths = [0.3, 1.1, 1.05, 2.15, 0.5, 0.95, 0.75, 0.75, 0.75, 0.75, 0.7, 0.65, 0.65, 1.6]
+    # a multi-market scope names the market of each offender (Faizan, 26 Nov 2026);
+    # a single-country section keeps the original layout
+    by_country = bool(getattr(d, "by_country", False)) and "country" in df.columns
+    cols = ["#", "UPC", "SKU", "Sub-brand", "Size"] + (["Country"] if by_country else []) + \
+           ["Type", "Ordered", "Forecast", "F − A", "|F − A|", "% of total error", "WMAPE", "BIAS", "Root Cause / Action"]
+    widths = ([0.3, 1.05, 0.95, 1.65, 0.5, 0.95] if by_country else [0.3, 1.1, 1.05, 2.15, 0.5]) + \
+             [0.95, 0.75, 0.75, 0.75, 0.75, 0.7, 0.65, 0.65] + ([1.3] if by_country else [1.6])
+    left_cols = {"UPC", "SKU", "Sub-brand", "Country", "Type", "Root Cause / Action"}
+    num_from = cols.index("Ordered")
     font, rh = 8.5, 0.36
     tbl = _table(slide, len(df) + 1, len(cols), MARGIN_L, 1.3, widths, rh)
     for j, h in enumerate(cols):
         _cell(tbl.cell(0, j), h, size=font, bold=True, color=WHITE, fill=NAVY,
-              align=PP_ALIGN.LEFT if j in (1, 2, 3, 5, 13) else PP_ALIGN.CENTER)
+              align=PP_ALIGN.LEFT if h in left_cols else PP_ALIGN.CENTER)
     dash = lambda v, f: "—" if v is None or (isinstance(v, float) and np.isnan(v)) else f(v)
     for i, (_, row) in enumerate(df.iterrows(), start=1):
-        vals = [str(row["#"]), row["UPC"], row["SKU"], row["Sub-brand"], row["Size"], row["Type"],
-                f"{row['Ordered']:,.1f}", f"{row['Forecast']:,.1f}", f"{row['F − A']:+,.1f}", f"{row['|F − A|']:,.1f}",
-                f"{row['% of total error']:.1%}", dash(row["WMAPE"], lambda v: f"{v:.1%}"),
+        vals = [str(row["#"]), row["UPC"], row["SKU"], row["Sub-brand"], row["Size"]] + \
+               ([row["country"]] if by_country else []) + \
+               [row["Type"], f"{row['Ordered']:,.1f}", f"{row['Forecast']:,.1f}", f"{row['F − A']:+,.1f}",
+                f"{row['|F − A|']:,.1f}", f"{row['% of total error']:.1%}", dash(row["WMAPE"], lambda v: f"{v:.1%}"),
                 dash(row["BIAS"], lambda v: f"{v:+.1%}"), ""]
-        for j, v in enumerate(vals):
+        for j, (h, v) in enumerate(zip(cols, vals)):
             color = INK
-            if j == 8 and row["F − A"]:
+            if h == "F − A" and row["F − A"]:
                 color = RED if row["F − A"] > 0 else TEAL
-            _cell(tbl.cell(i, j), v, size=font, bold=(j == 9), color=color,
-                  align=PP_ALIGN.LEFT if j in (1, 2, 3, 5, 13) else PP_ALIGN.RIGHT if j >= 6 else PP_ALIGN.CENTER)
+            _cell(tbl.cell(i, j), v, size=font, bold=(h == "|F − A|"), color=color,
+                  align=PP_ALIGN.LEFT if h in left_cols else PP_ALIGN.RIGHT if j >= num_from else PP_ALIGN.CENTER)
     _footnote(slide, d.note)
     return slide
 
