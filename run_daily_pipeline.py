@@ -130,6 +130,8 @@ def main():
 
     if not args.skip_bq:
         run_step("load_to_bq.py",                  "Step 6/8 — Load all tables → BigQuery (incl. stat_3pd_forecast)")
+        # Order vs Forecast page: one cycle per market from the tables just loaded
+        run_step("build_ovf_cycles.py",            "Step 6b/8 — Order vs Forecast cycles (ovf_cycles / ovf_rows)", critical=False)
         run_step("fetch_adjfc_2028.py",             "Step 7/8 — Fetch 2028 AdjFC from Aera")
         run_step("add_2028_to_customer_analysis.py","Step 8/8 — Append 2028 AdjFC columns to customer_analysis")
     else:
