@@ -906,17 +906,24 @@ def evolution(mk: dict, cycles: list[dict], rows_of: Callable[[str], tuple], act
         cids = [c for c in cmap if any(k[3] == c for k in cells)]
         rows = {}
         for (d, month, sku, cid), v in cells.items():
-            rows.setdefault((d, month, sku), {})[cid] = v
+            o, f, flag = v
+            pct = (abs((o - f) / f) if f else None) if f is not None else None
+            rows.setdefault((d, month, sku), {})[cid] = {"order_qty": o, "fc_qty": f, "flag": flag, "diff_pct": pct}
+        g["rows"] = [{"direction": d, "month": month, "sku": sku, "cells": byc}
+                     for (d, month, sku), byc in sorted(rows.items(), key=lambda kv: (kv[0][0], month_sort(kv[0][1]), kv[0][2]))]
+        g["cycles"] = [{"cycle_id": c, "cycle_date": cmap[c]["cycle_date"], "source": cmap[c].get("source", "")} for c in cids]
         table = []
-        for (d, month, sku), byc in sorted(rows.items(), key=lambda kv: (kv[0][0], month_sort(kv[0][1]), kv[0][2])):
-            rec = {"Type": "Order → Forecast" if d == "C" else "Forecast → Order", "Month": month, "SKU": sku}
+        for r in g["rows"]:
+            rec = {"Type": "Order → Forecast" if r["direction"] == "C" else "Forecast → Order", "Month": r["month"], "SKU": r["sku"]}
             for cid in cids:
-                lab = f"{pd.to_datetime(cmap[cid]['cycle_date']):%d %b}"
-                v = byc.get(cid)
-                rec[lab] = "" if v is None else f"{v[0]:,.0f} / {v[1]:,.0f} · {FLAG_LABEL.get(v[2], v[2])}"
+                v = r["cells"].get(cid)
+                rec[f"{pd.to_datetime(cmap[cid]['cycle_date']):%d %b}"] = (
+                    "" if v is None else f"{v['order_qty']:,.0f} / {v['fc_qty']:,.0f} · {FLAG_LABEL.get(v['flag'], v['flag'])}")
             table.append(rec)
         g["table"] = pd.DataFrame(table)
         g["n_actions"] = len(g["actions"])
+        g["n_notes"] = sum(1 for a in g["actions"] if a.get("comment"))
+        g["n_important"] = sum(1 for a in g["actions"] if a.get("important"))
         out.append(g)
     out.sort(key=lambda g: (-(g["n_actions"] > 0), g["subsegment"], g["country"], g["customer_name"], g["subbrand"]))
     return out
