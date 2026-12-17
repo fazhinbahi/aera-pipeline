@@ -77,11 +77,12 @@ def _css() -> str:
 .stApp [data-baseweb="select"] *,.stApp .stNumberInput button{{color:#fff}} .stApp .stNumberInput button{{background:var(--g800);border-radius:0}}
 .stApp [data-baseweb="popover"] *,.stApp [data-baseweb="menu"]{{background:var(--g800);color:#fff}}
 .stApp input::placeholder,.stApp textarea::placeholder{{color:var(--g500)!important}}
-.stApp .stButton>button,.stApp .stDownloadButton>button,.stApp [data-testid="stBaseButton-secondary"]{{border-radius:0;border:1px solid var(--line-2);background:transparent;color:#fff;font-family:var(--head);font-weight:600;min-height:34px}}
-.stApp .stButton>button:hover,.stApp .stDownloadButton>button:hover{{border-color:#fff;background:var(--hover);color:#fff}}
-.stApp .stButton>button[kind="primary"],.stApp [data-testid="stBaseButton-primary"]{{background:var(--gold)!important;border-color:var(--gold)!important;color:#000!important;font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:13px}}
-.stApp .stButton>button[kind="primary"]:hover,.stApp [data-testid="stBaseButton-primary"]:hover{{background:#ffe07a!important;border-color:#ffe07a!important}}
-.stApp .stButton>button[kind="primary"] *,.stApp [data-testid="stBaseButton-primary"] *,.stApp .stDownloadButton>button[kind="primary"] *{{color:#000!important}}
+.stApp .stButton>button,.stApp .stDownloadButton>button,.stApp .stFormSubmitButton>button,.stApp [data-testid="stBaseButton-secondary"]{{border-radius:0;border:1px solid var(--line-2);background:transparent;color:#fff;font-family:var(--head);font-weight:600;min-height:34px}}
+.stApp .stButton>button:hover,.stApp .stDownloadButton>button:hover,.stApp .stFormSubmitButton>button:hover{{border-color:#fff;background:var(--hover);color:#fff}}
+.stApp .stFormSubmitButton>button *{{color:#fff}}
+.stApp .stButton>button[kind="primary"],.stApp .stFormSubmitButton>button[kind="primaryFormSubmit"],.stApp [data-testid="stBaseButton-primary"]{{background:var(--gold)!important;border-color:var(--gold)!important;color:#000!important;font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:13px}}
+.stApp .stButton>button[kind="primary"]:hover,.stApp .stFormSubmitButton>button[kind="primaryFormSubmit"]:hover,.stApp [data-testid="stBaseButton-primary"]:hover{{background:#ffe07a!important;border-color:#ffe07a!important}}
+.stApp .stButton>button[kind="primary"] *,.stApp .stFormSubmitButton>button[kind="primaryFormSubmit"] *,.stApp [data-testid="stBaseButton-primary"] *,.stApp .stDownloadButton>button[kind="primary"] *{{color:#000!important}}
 .stApp .stDownloadButton>button[kind="primary"]{{background:var(--gold)!important;border-color:var(--gold)!important;color:#000!important;font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:13px}}
 .stApp .stButton>button:disabled{{opacity:.4}}
 /* tabs (react-aria in Streamlit 1.59): navy band, white underline */
@@ -154,8 +155,8 @@ td.num,th.num{{text-align:right;font-variant-numeric:tabular-nums;white-space:no
 .pill.crit{{background:var(--crit-bg);color:var(--crit)}} .pill.warn{{background:var(--warn-bg);color:var(--warn)}} .pill.ok{{background:var(--ok-bg);color:var(--ok)}} .pill.mute{{background:var(--mute-bg);color:var(--mute)}}
 .hint{{font-size:12.5px;color:var(--g500)}} .flabel{{font-family:var(--head);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.16em;color:var(--g500)}}
 .note{{border-left:3px solid var(--gold);background:rgba(255,208,64,.07);padding:6px 10px;margin:4px 0 2px;color:#fff;font-size:13px;white-space:pre-wrap}} .note.imp{{background:rgba(255,208,64,.16);border-left-width:5px}}
-.st-key-ovf_bulk_c,.st-key-ovf_bulk_f,.st-key-ovf_edit,.st-key-ovf_mapform{{background:var(--navy);border-top:3px solid var(--gold);padding:12px 16px 6px;margin-top:10px}}
-.st-key-ovf_bulk_c [data-testid="stWidgetLabel"] p,.st-key-ovf_bulk_f [data-testid="stWidgetLabel"] p,.st-key-ovf_edit [data-testid="stWidgetLabel"] p{{color:#cfe0f0}}
+.st-key-ovf_bulk_c,.st-key-ovf_bulk_f,.st-key-ovf_edit,.st-key-ovf_mapform,.st-key-ovf_aera_login{{background:var(--navy);border-top:3px solid var(--gold);padding:12px 16px 6px;margin-top:10px}}
+.st-key-ovf_bulk_c [data-testid="stWidgetLabel"] p,.st-key-ovf_bulk_f [data-testid="stWidgetLabel"] p,.st-key-ovf_edit [data-testid="stWidgetLabel"] p,.st-key-ovf_aera_login [data-testid="stWidgetLabel"] p{{color:#cfe0f0}}
 .bulkn{{font-family:var(--head);font-weight:700;font-size:15px;color:#fff;margin:0 0 6px}}
 .evh{{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 0 8px}} .evh .h2{{display:block;margin:0;font-family:var(--head);font-weight:800;font-size:20px;text-transform:uppercase;color:#fff}} .evh .sub{{display:inline;max-width:none}}
 .evm{{overflow:auto;border-top:3px solid var(--gold);background:var(--g850);max-height:520px}}
@@ -355,9 +356,13 @@ with c3:
 with c4:
     st.markdown('<div style="height:28px"></div>', unsafe_allow_html=True)
     user, pwd = _secret("AERA_USERNAME"), _secret("AERA_PASSWORD")
-    go_aera = st.button("⟳ Update from Aera", type="primary", disabled=not (user and pwd), use_container_width=True,
-                        help=("Downloads the two Aera reports for this market and creates today's cycle (read only, ~1 min)."
-                              if user and pwd else "Add AERA_USERNAME and AERA_PASSWORD to the app's secrets to enable the on-demand pull."))
+    app_creds = bool(user and pwd)
+    if not app_creds:   # no app secret → the person's own Aera login, kept in this browser session only
+        user, pwd = st.session_state.get("ovf_aera_user", ""), st.session_state.get("ovf_aera_pwd", "")
+    go_flag = st.session_state.pop("ovf_aera_go", False)
+    go_aera = st.button("⟳ Update from Aera", type="primary", use_container_width=True,
+                        help="Downloads the two Aera reports for this market and creates today's cycle (read only, ~1 min)."
+                             + ("" if app_creds else " Asks for your Aera login the first time in a session.")) or go_flag
 with c5:
     st.markdown('<div style="height:28px"></div>', unsafe_allow_html=True)
     go_snap = st.button("⟳ Snapshot (pipeline)", use_container_width=True,
@@ -376,20 +381,56 @@ if go_snap:
     st.session_state["ovf_select_cycle"] = cid
     st.toast("New cycle created." if created else "The tables have not changed since the last cycle — nothing new.")
     st.rerun()
+if go_aera and not (user and pwd):      # nothing to log in with yet → ask (panel below)
+    st.session_state["ovf_aera_prompt"] = True
+    go_aera = False
 if go_aera:
     months = D.target_months()
     try:
         with st.status(f"⟳ Aera · {', '.join(months)}", expanded=True) as status:
             o, f = D.fetch_from_aera(mk, months, user, pwd, progress=lambda m: status.write(m))
             cid, created = D.add_cycle(mk, o, f, "aera", months, snapshot_at=dt.datetime.utcnow(), cycle_date=dt.date.today(),
-                                       created_by=author or "page")
+                                       created_by=author or (user if not app_creds else "page"))
             status.update(label="Done", state="complete")
         _after_write()
         st.session_state["ovf_select_cycle"] = cid
         st.toast("New cycle created from Aera." if created else "Aera has not changed since the last cycle.")
         st.rerun()
+    except D.AeraError as e:
+        if app_creds:
+            st.error(f"Aera download failed: {e}")
+        else:                               # a personal login that Aera refused → ask again
+            st.session_state.pop("ovf_aera_pwd", None)
+            st.session_state["ovf_aera_prompt"] = True
+            st.session_state["ovf_aera_err"] = str(e)
     except Exception as e:
         st.error(f"Aera download failed: {e}")
+if st.session_state.get("ovf_aera_prompt"):
+    with st.container(key="ovf_aera_login"):
+        st.markdown('<p class="bulkn">Aera login</p><div class="hint">Your own Aera user. It is kept in this browser session '
+                    'only and never stored; the pull is read only.</div>', unsafe_allow_html=True)
+        err = st.session_state.pop("ovf_aera_err", "")
+        if err:
+            st.error(err)
+        with st.form("ovf_aera_form", border=False):
+            l1, l2, l3, l4 = st.columns([1.6, 1.6, 1.1, 0.8])
+            u_in = l1.text_input("Aera user", value=st.session_state.get("ovf_aera_user", ""), placeholder="name@company.com")
+            p_in = l2.text_input("Aera password", type="password")
+            l3.markdown('<div style="height:28px"></div>', unsafe_allow_html=True)
+            ok = l3.form_submit_button("Log in & update", type="primary", use_container_width=True)
+            l4.markdown('<div style="height:28px"></div>', unsafe_allow_html=True)
+            cancel = l4.form_submit_button("Cancel", use_container_width=True)
+        if cancel:
+            st.session_state["ovf_aera_prompt"] = False
+            st.rerun()
+        if ok:
+            if not (u_in.strip() and p_in):
+                st.warning("Both the user and the password are needed.")
+            else:
+                st.session_state["ovf_aera_user"], st.session_state["ovf_aera_pwd"] = u_in.strip(), p_in
+                st.session_state["ovf_aera_prompt"] = False
+                st.session_state["ovf_aera_go"] = True
+                st.rerun()
 
 if cycle is None:
     st.markdown(f'<div class="pcard empty">No cycle has been loaded for {h(mk["name"])} yet.<br><br>Use «Snapshot (pipeline)» or '
