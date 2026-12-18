@@ -342,7 +342,10 @@ with c1:
         labels = [f"{pd.to_datetime(d):%b %Y} · day {fmt_ds(d)} · {s}" for d, s in zip(cycles["cycle_date"], cycles["source"])]
         want = st.session_state.pop("ovf_select_cycle", None)
         idx = next((i for i, c in enumerate(cycles["cycle_id"]) if str(c) == str(want)), 0) if want else 0
-        pick = st.selectbox("Cycle", range(len(labels)), index=idx, format_func=lambda i: labels[i], key=f"ovf_cycle_{mk['code']}")
+        # the key carries the newest cycle id: when a pull adds a cycle the widget is rebuilt, so the
+        # dropdown shows the new label instead of keeping the old one (Streamlit keeps a keyed widget's state)
+        pick = st.selectbox("Cycle", range(len(labels)), index=idx, format_func=lambda i: labels[i],
+                            key=f"ovf_cycle_{mk['code']}_{cycles['cycle_id'].iloc[0]}")
         cycle = cycles.iloc[pick].to_dict()
     else:
         cycle = None
