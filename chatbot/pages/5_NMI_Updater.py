@@ -38,11 +38,11 @@ st.markdown(f"""
 :root{{--t900:{T900};--t700:{T700};--t500:{T500};--t50:{T50};--yel:{YEL};--yel-l:{YEL_L};--ink:{INK};--mut:{MUT};
   --line:{LINE};--bg:#f7fafa;--card:#fff;--err:#b3261e;--warn:#8a5a00;--ok:#1b7a43}}
 .stApp{{background:var(--bg);color:var(--ink)}}
-.stApp p,.stApp label,.stApp input,.stApp td,.stApp th,.stApp li,.stApp h2,.stApp .stMarkdown,.stApp [data-testid="stWidgetLabel"]{{font-family:Calibri,"Segoe UI",system-ui,sans-serif}}
-.stApp [data-testid="stHeader"]{{background:transparent}}
+p,label,input,td,th,li,h2,.stMarkdown,[data-testid="stWidgetLabel"]{{font-family:Calibri,"Segoe UI",system-ui,sans-serif}}
+[data-testid="stHeader"]{{background:transparent}}
 .block-container{{padding-top:.4rem;padding-bottom:3rem;max-width:1760px}}
-.stApp p,.stApp li,.stApp label,.stApp .stMarkdown{{color:var(--ink);font-size:14px}}
-.stApp [data-testid="stWidgetLabel"] p{{font-size:12px;color:var(--mut);margin-bottom:2px}}
+p,li,label,.stMarkdown{{color:var(--ink);font-size:14px}}
+[data-testid="stWidgetLabel"] p{{font-size:12px;color:var(--mut);margin-bottom:2px}}
 .hint{{color:var(--mut);font-size:12px}}
 /* header */
 .st-key-nmi_head{{background:var(--t900);padding:10px 20px 2px;margin:0 0 12px;border-radius:0}}
@@ -57,14 +57,14 @@ st.markdown(f"""
 .st-key-nmi_bar .stButton button,.st-key-nmi_bar .stDownloadButton button{{padding:4px 8px;white-space:nowrap}}
 .st-key-nmi_bar .stButton button p,.st-key-nmi_bar .stDownloadButton button p{{font-size:13.5px;white-space:nowrap}}
 /* buttons: his outlined teal, primary filled */
-.stApp .stButton button,.stApp .stDownloadButton button,.stApp .stFormSubmitButton button,.stApp [data-testid="stBaseButton-secondary"]{{border-radius:6px;border:1px solid var(--t700);background:#fff;color:var(--t900);font-weight:400;min-height:32px;padding:4px 12px}}
-.stApp .stButton button *,.stApp .stDownloadButton button *{{color:var(--t900);font-size:14px}}
-.stApp .stButton button:hover,.stApp .stDownloadButton button:hover,.stApp .stFormSubmitButton button:hover{{background:var(--t50);border-color:var(--t700)}}
-.stApp .stButton button[kind="primary"],.stApp [data-testid="stBaseButton-primary"],.stApp .stFormSubmitButton button[kind="primaryFormSubmit"]{{background:var(--t700)!important;border-color:var(--t700)!important}}
-.stApp .stButton button[kind="primary"] *,.stApp [data-testid="stBaseButton-primary"] *,.stApp .stFormSubmitButton button[kind="primaryFormSubmit"] *{{color:#fff!important}}
-.stApp .stButton button[kind="primary"]:hover,.stApp [data-testid="stBaseButton-primary"]:hover,.stApp .stFormSubmitButton button[kind="primaryFormSubmit"]:hover{{background:var(--t900)!important;border-color:var(--t900)!important}}
-.stApp .stButton button:disabled{{opacity:.5}}
-.stApp .stDownloadButton button{{border-color:var(--ok);background:#dff3e7}} .stApp .stDownloadButton button *{{color:var(--ok)}}
+.stButton button,.stDownloadButton button,.stFormSubmitButton button,[data-testid="stBaseButton-secondary"]{{border-radius:6px;border:1px solid var(--t700);background:#fff;color:var(--t900);font-weight:400;min-height:32px;padding:4px 12px}}
+.stButton button *,.stDownloadButton button *{{color:var(--t900);font-size:14px}}
+.stButton button:hover,.stDownloadButton button:hover,.stFormSubmitButton button:hover{{background:var(--t50);border-color:var(--t700)}}
+.stButton button[kind="primary"],[data-testid="stBaseButton-primary"],.stFormSubmitButton button[kind="primaryFormSubmit"]{{background:var(--t700)!important;border-color:var(--t700)!important}}
+.stButton button[kind="primary"] *,[data-testid="stBaseButton-primary"] *,.stFormSubmitButton button[kind="primaryFormSubmit"] *{{color:#fff!important}}
+.stButton button[kind="primary"]:hover,[data-testid="stBaseButton-primary"]:hover,.stFormSubmitButton button[kind="primaryFormSubmit"]:hover{{background:var(--t900)!important;border-color:var(--t900)!important}}
+.stButton button:disabled{{opacity:.5}}
+.stDownloadButton button{{border-color:var(--ok);background:#dff3e7}} .stDownloadButton button *{{color:var(--ok)}}
 /* tabs (st.pills in nmi_tabs) like his .tab + .badge */
 .st-key-nmi_tabs [data-testid="stButtonGroup"]{{gap:4px;flex-wrap:wrap}}
 .st-key-nmi_tabs [data-testid="stButtonGroup"] button{{border-radius:8px 8px 0 0!important;border:1px solid var(--line)!important;border-bottom:none!important;background:#e9f1f1!important;padding:8px 16px!important;min-height:38px!important;margin:0!important}}
@@ -105,12 +105,12 @@ st.markdown(f"""
 .st-key-nmi_addmode .stRadio [role="radiogroup"] label:has(input:checked){{border-color:var(--t700);background:var(--t50)}}
 .st-key-nmi_addmode .stRadio label p{{font-size:14px;color:var(--ink)}}
 .st-key-nmi_addmode .stRadio label:has(input:checked)>div:first-child{{background-color:var(--t700)!important;border-color:var(--t700)!important}}
-.stApp .stCheckbox label:has(input:checked)>span:first-child{{background-color:var(--t700)!important;border-color:var(--t700)!important}}
+.stCheckbox label:has(input:checked)>span:first-child{{background-color:var(--t700)!important;border-color:var(--t700)!important}}
 .pendbox{{border:1px dashed var(--t500);border-radius:8px;padding:6px 10px;margin:8px 0 4px;color:var(--mut);font-size:12px}}
 .st-key-nmi_aera_login{{background:var(--t50);border:1px dashed var(--t500);border-radius:8px;padding:10px 14px 4px;margin-bottom:12px}}
 /* inputs */
-.stApp [data-baseweb="input"]>div,.stApp [data-baseweb="select"]>div,.stApp .stTextInput input,.stApp .stNumberInput input{{border-radius:6px;border-color:var(--line)}}
-.stApp [data-testid="stToast"]{{background:var(--t900);color:#fff;border-radius:8px}} .stApp [data-testid="stToast"] *{{color:#fff}}
+[data-baseweb="input"]>div,[data-baseweb="select"]>div,.stTextInput input,.stNumberInput input{{border-radius:6px;border-color:var(--line)}}
+[data-testid="stToast"]{{background:var(--t900);color:#fff;border-radius:8px}} [data-testid="stToast"] *{{color:#fff}}
 </style>""", unsafe_allow_html=True)
 
 
