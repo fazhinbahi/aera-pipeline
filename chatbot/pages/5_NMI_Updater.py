@@ -54,7 +54,7 @@ p,li,label,.stMarkdown{{color:var(--ink);font-size:14px}}
 /* bar */
 .st-key-nmi_bar{{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px 0;margin-bottom:12px}}
 .st-key-nmi_bar .stTextInput input{{padding:5px 7px}}
-.st-key-nmi_bar .stButton button,.st-key-nmi_bar .stDownloadButton button{{padding:4px 8px;white-space:nowrap}}
+.st-key-nmi_bar .stButton button,.st-key-nmi_bar .stDownloadButton button{{padding:4px 10px}}
 .st-key-nmi_bar .stButton button p,.st-key-nmi_bar .stDownloadButton button p{{font-size:13.5px;white-space:nowrap}}
 /* buttons: his outlined teal, primary filled */
 .stButton button,.stDownloadButton button,.stFormSubmitButton button,[data-testid="stBaseButton-secondary"]{{border-radius:6px;border:1px solid var(--t700);background:#fff;color:var(--t900);font-weight:400;min-height:32px;padding:4px 12px}}
@@ -456,22 +456,22 @@ with st.container(key="nmi_bar"):
         dlg_add(st.session_state.get("nmi_tab") if st.session_state.get("nmi_tab") in groups else groups[0])
     st.session_state["nmi_author"] = b3.text_input("Author", value=st.session_state.get("nmi_author", ""), placeholder="Author (your name)",
                                                    label_visibility="collapsed").strip()
-    xcols = st.columns(len(groups) + 1)
-    for col, g in zip(xcols, groups):
-        done = st.session_state.get(f"nmi_xlsx_{g}")
-        if done:
-            fn, data, when = done
-            col.download_button("⬇ %s" % g, data=data, file_name=fn, key=f"nmi_dl_{g}", use_container_width=True,
-                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", help="%s · generated %s" % (fn, when))
-        elif col.button("Generate Excel %s" % g, key=f"nmi_xls_{g}", use_container_width=True, disabled=not datos["existe"]):
-            fn, data = X.build(reg, filas, avisos, datos["meta"], cyc, g)
-            st.session_state[f"nmi_xlsx_{g}"] = (fn, data, dt.datetime.now().strftime("%H:%M"))
-            st.rerun()
-    if any(st.session_state.get(f"nmi_xlsx_{g}") for g in groups):
-        if xcols[-1].button("↺ reset", key="nmi_xls_reset", use_container_width=True, help="Hide the downloads and show the Generate buttons again"):
-            for g in groups:
-                st.session_state.pop(f"nmi_xlsx_{g}", None)
-            st.rerun()
+    with st.container(horizontal=True, horizontal_alignment="left", gap="small", key="nmi_xls"):   # his flex row: natural widths, wraps
+        for g in groups:
+            done = st.session_state.get(f"nmi_xlsx_{g}")
+            if done:
+                fn, data, when = done
+                st.download_button("⬇ %s" % fn, data=data, file_name=fn, key=f"nmi_dl_{g}",
+                                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", help="generated %s" % when)
+            elif st.button("Generate Excel %s" % g, key=f"nmi_xls_{g}", disabled=not datos["existe"]):
+                fn, data = X.build(reg, filas, avisos, datos["meta"], cyc, g)
+                st.session_state[f"nmi_xlsx_{g}"] = (fn, data, dt.datetime.now().strftime("%H:%M"))
+                st.rerun()
+        if any(st.session_state.get(f"nmi_xlsx_{g}") for g in groups):
+            if st.button("↺ reset", key="nmi_xls_reset", help="Hide the downloads and show the Generate buttons again"):
+                for g in groups:
+                    st.session_state.pop(f"nmi_xlsx_{g}", None)
+                st.rerun()
 
 # ── Update from Aera (app secret, or the person's own login kept in this session) ──
 if go_aera and not (user and pwd):
