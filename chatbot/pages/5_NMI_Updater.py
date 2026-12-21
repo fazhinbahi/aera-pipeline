@@ -426,7 +426,8 @@ def dlg_cycle():
 chip_cycle = "Orders through %s · forecast from %s%s" % (M[na - 1]["label"] if na else "—", M[na]["label"] if na < 12 else M[12]["label"],
                                                           " (automatic)" if cyc["auto"] else " (fixed)")
 src_at = src["at"].strftime("%Y-%m-%d %H:%M") if src["at"] else "—"
-chip_data = ("Aera data: %s UTC · %s" % (src_at, "nightly pipeline" if src["source"] == "pipeline" else "Aera pull by " + (src["by"] or "page"))) if datos["existe"] else "No Aera data yet"
+by_disp = (src["by"] or "page").split("@")[0]        # never a raw e-mail in the chip (markdown would turn it into a link)
+chip_data = ("Aera data: %s UTC · %s" % (src_at, "nightly pipeline" if src["source"] == "pipeline" else "Aera pull by " + by_disp)) if datos["existe"] else "No Aera data yet"
 if st.session_state.get("nmi_toast_msg"):
     st.toast(st.session_state.pop("nmi_toast_msg"))
 with st.container(key="nmi_head"):
@@ -480,7 +481,7 @@ if go_aera and not (user and pwd):
 if go_aera:
     try:
         with st.status("Aera · Adj Forecast + Order History for %d SKUs" % len(N.materiales_de_registro(reg)[1]), expanded=True) as status:
-            N.update_from_aera(_registry(), user, pwd, by=_author() or (user if not app_creds else "page"),
+            N.update_from_aera(_registry(), user, pwd, by=_author() or (user.split("@")[0] if not app_creds else "page"),
                                progress=lambda f, t: status.write(f"{f:.0%} · {t}"), log=lambda m: status.write(m))
             fresh = N.load_data(_registry(), N.data_source())
             hechos = N.auto_normalize(_registry(), fresh, by="auto after Aera pull")
