@@ -46,7 +46,7 @@ p,li,label,.stMarkdown{{color:var(--ink);font-size:14px}}
 .hint{{color:var(--mut);font-size:12px}}
 /* header */
 .st-key-nmi_head{{background:var(--t900);padding:10px 20px 2px;margin:0 0 12px;border-radius:0}}
-.st-key-nmi_head .h1{{font-size:18px;font-weight:700;color:#fff;margin:0;line-height:34px}}
+.st-key-nmi_head .h1{{font-size:18px;font-weight:700;color:#fff;margin:0;line-height:34px;white-space:nowrap}}
 .st-key-nmi_head .chip{{display:inline-block;background:rgba(255,255,255,.15);border-radius:12px;padding:3px 10px;font-size:12px;color:#fff;line-height:20px;margin-top:4px}}
 .st-key-nmi_head .stButton button{{background:rgba(255,255,255,.15)!important;border:none!important;border-radius:12px!important;min-height:26px!important;padding:3px 10px!important;margin-top:4px}}
 .st-key-nmi_head .stButton button *{{color:#fff!important;font-size:12px!important}}
@@ -430,7 +430,7 @@ chip_data = ("Aera data: %s UTC · %s" % (src_at, "nightly pipeline" if src["sou
 if st.session_state.get("nmi_toast_msg"):
     st.toast(st.session_state.pop("nmi_toast_msg"))
 with st.container(key="nmi_head"):
-    h0, h1, h2, h3 = st.columns([1.0, 3.1, 4.2, 3.6])
+    h0, h1, h2, h3 = st.columns([1.45, 3.4, 4.4, 2.7])
     h0.markdown('<div class="h1">NMI Updater</div>', unsafe_allow_html=True)
     if h1.button(chip_cycle, key="nmi_chip_cycle", help="Change the last closed month"):
         dlg_cycle()
