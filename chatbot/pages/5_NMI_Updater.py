@@ -1,17 +1,21 @@
-"""NMI Updater — Enrique's local tool, hosted, with his UI.
+"""NMI Updater — Enrique's local tool, hosted, with his UI (ui/index.html).
 
 The list of NMIs (New Market Inputs) per group, their 24-month vectors (closed
 months from Order History, the rest from Adj Forecast or a manual plan while
 pending), the alerts, and the VP-format Excel per group. One shared registry in
 BigQuery (nmi_data.py); numbers from the nightly pipeline tables or an on-demand
-Aera pull. Screens follow his ui/index.html: teal header with cycle / data chips,
-the action bar, one tab per group plus Alerts and Excluded, country chips,
-sectioned table with subtotals, dialogs for add / edit / remove / cycle.
+Aera pull. Screens follow his page: teal header with the cycle and data chips
+(the cycle chip opens the cycle dialog), the white action bar (Update from Aera,
++ Add NMI, one "Generate Excel <group>" button per group), tabs with count
+badges (groups, Alerts, Excluded), country chips, the sectioned table (NMIs /
+CAL26 section rows, subtotals, total, status pills, pending rows in italic teal),
+the 24-month mini table, and his dialogs (add in two modes, edit, remove, cycle).
 """
 import datetime as dt
 import hashlib
 import html as _html
 import importlib
+import math
 import os
 import sys
 
@@ -26,66 +30,87 @@ importlib.reload(X)
 
 st.set_page_config(page_title="NMI Updater", page_icon="🧪", layout="wide", initial_sidebar_state="collapsed")
 
-# ── his theme (teal, light), for this page only ──────────────────────────────
-st.markdown("""
+T900, T700, T500, T50, YEL, YEL_L, INK, MUT, LINE = "#065D63", "#0a7c82", "#08A0A7", "#ecf6f6", "#FDD140", "#fde9a3", "#2c3d40", "#6c7f82", "#d8e2e3"
+
+# ── his stylesheet (index.html), mapped onto Streamlit's widgets ─────────────
+st.markdown(f"""
 <style>
-:root{--t900:#065D63;--t700:#0a7c82;--t500:#08A0A7;--t50:#ecf6f6;--yel:#FDD140;--yel-l:#fde9a3;--ink:#2c3d40;--mut:#6c7f82;
-  --line:#d8e2e3;--bg:#f7fafa;--card:#fff;--err:#b3261e;--warn:#8a5a00;--ok:#1b7a43}
-.stApp{background:var(--bg);color:var(--ink);font-family:Calibri,"Segoe UI",system-ui,sans-serif}
-.stApp [data-testid="stHeader"]{background:transparent}
-.block-container{padding-top:.6rem;padding-bottom:3rem;max-width:1600px}
-.stApp p,.stApp li,.stApp label,.stApp .stMarkdown{color:var(--ink)}
-.stApp [data-testid="stWidgetLabel"] p{font-size:12px;color:var(--mut)}
-.nmi-head{background:var(--t900);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:0 0 12px;border-radius:0}
-.nmi-head .h1{font-size:18px;margin:0;font-weight:700;color:#fff}
-.nmi-head .chip{background:rgba(255,255,255,.15);border-radius:12px;padding:3px 10px;font-size:12px;color:#fff}
-.hint{color:var(--mut);font-size:12px}
-.badge{display:inline-block;min-width:18px;text-align:center;border-radius:9px;padding:0 6px;font-size:11px;background:var(--yel);color:#0d2023;margin-left:6px;font-weight:700}
-.badge.red{background:var(--err);color:#fff}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
-table.nmi{border-collapse:collapse;width:100%;font-size:13px}
-table.nmi td{padding:5px 8px;border-bottom:1px solid var(--line)}
-table.nmi td.n{text-align:right;font-variant-numeric:tabular-nums}
-table.nmi tr.sub td{background:var(--t50);font-weight:700;color:var(--t900)}
-table.nmi tr.tot td{background:var(--t700);color:#fff;font-weight:700}
-table.nmi th{background:var(--t50);color:var(--mut);font-size:12px;padding:5px 8px;text-align:left;border-bottom:1px solid var(--line)}
-table.nmi th.n{text-align:right}
-.mini{border-collapse:collapse;width:100%;margin-top:6px}
-.mini td{padding:2px 5px;font-size:11px;text-align:right;border:1px solid var(--line);font-variant-numeric:tabular-nums}
-.mini td.act{background:var(--yel-l)}.mini th{font-size:10px;text-align:center;padding:2px 4px;color:var(--mut);border:1px solid var(--line);background:var(--t50)}
-.aviso{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-left:4px solid var(--line);background:#fafcfc;margin-bottom:6px;border-radius:0 6px 6px 0;font-size:13px}
-.aviso.aviso{border-color:var(--yel)}.aviso.info{border-color:var(--t500)}.aviso.error{border-color:var(--err);background:#fdf1f0}
-.aviso code{background:#eef3f3;padding:0 4px;border-radius:3px;font-size:12px}
-.stpill{font-size:11px;border-radius:4px;padding:1px 6px;background:var(--yel-l);color:#5b4300;white-space:nowrap}
-.stpill.ok{background:#dff3e7;color:var(--ok)}
-.sku{font-family:Consolas,ui-monospace,monospace;font-size:12px}
-.pend{font-style:italic;color:var(--t900)}
+:root{{--t900:{T900};--t700:{T700};--t500:{T500};--t50:{T50};--yel:{YEL};--yel-l:{YEL_L};--ink:{INK};--mut:{MUT};
+  --line:{LINE};--bg:#f7fafa;--card:#fff;--err:#b3261e;--warn:#8a5a00;--ok:#1b7a43}}
+.stApp{{background:var(--bg);color:var(--ink)}}
+.stApp p,.stApp label,.stApp input,.stApp td,.stApp th,.stApp li,.stApp h2,.stApp .stMarkdown,.stApp [data-testid="stWidgetLabel"]{{font-family:Calibri,"Segoe UI",system-ui,sans-serif}}
+.stApp [data-testid="stHeader"]{{background:transparent}}
+.block-container{{padding-top:.4rem;padding-bottom:3rem;max-width:1760px}}
+.stApp p,.stApp li,.stApp label,.stApp .stMarkdown{{color:var(--ink);font-size:14px}}
+.stApp [data-testid="stWidgetLabel"] p{{font-size:12px;color:var(--mut);margin-bottom:2px}}
+.hint{{color:var(--mut);font-size:12px}}
+/* header */
+.st-key-nmi_head{{background:var(--t900);padding:10px 20px 2px;margin:0 0 12px;border-radius:0}}
+.st-key-nmi_head .h1{{font-size:18px;font-weight:700;color:#fff;margin:0;line-height:34px}}
+.st-key-nmi_head .chip{{display:inline-block;background:rgba(255,255,255,.15);border-radius:12px;padding:3px 10px;font-size:12px;color:#fff;line-height:20px;margin-top:4px}}
+.st-key-nmi_head .stButton button{{background:rgba(255,255,255,.15)!important;border:none!important;border-radius:12px!important;min-height:26px!important;padding:3px 10px!important;margin-top:4px}}
+.st-key-nmi_head .stButton button *{{color:#fff!important;font-size:12px!important}}
+.st-key-nmi_head .stButton button:hover{{background:rgba(255,255,255,.28)!important}}
+/* bar */
+.st-key-nmi_bar{{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px 0;margin-bottom:12px}}
+.st-key-nmi_bar .stTextInput input{{padding:5px 7px}}
+.st-key-nmi_bar .stButton button,.st-key-nmi_bar .stDownloadButton button{{padding:4px 8px;white-space:nowrap}}
+.st-key-nmi_bar .stButton button p,.st-key-nmi_bar .stDownloadButton button p{{font-size:13.5px;white-space:nowrap}}
 /* buttons: his outlined teal, primary filled */
-.stApp .stButton button,.stApp .stDownloadButton button,.stApp .stFormSubmitButton button,.stApp [data-testid="stBaseButton-secondary"]{border-radius:6px;border:1px solid var(--t700);background:#fff;color:var(--t900);font-weight:500;min-height:34px}
-.stApp .stButton button:hover,.stApp .stDownloadButton button:hover,.stApp .stFormSubmitButton button:hover{background:var(--t50);border-color:var(--t900);color:var(--t900)}
-.stApp .stButton button[kind="primary"],.stApp [data-testid="stBaseButton-primary"],.stApp .stFormSubmitButton button[kind="primaryFormSubmit"]{background:var(--t700)!important;border-color:var(--t700)!important}
-.stApp .stButton button[kind="primary"] *,.stApp [data-testid="stBaseButton-primary"] *,.stApp .stFormSubmitButton button[kind="primaryFormSubmit"] *{color:#fff!important}
-.stApp .stButton button[kind="primary"]:hover,.stApp [data-testid="stBaseButton-primary"]:hover,.stApp .stFormSubmitButton button[kind="primaryFormSubmit"]:hover{background:var(--t900)!important;border-color:var(--t900)!important}
-.stApp .stButton>button:disabled{opacity:.5}
-/* tabs like his .tab */
-[data-testid="stTabs"] [role="tablist"]{gap:4px;border-bottom:1px solid var(--line)}
-[data-testid="stTab"]{padding:8px 16px;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;background:#e9f1f1;color:var(--mut)}
-[data-testid="stTab"] p{color:var(--mut);font-size:14px}
-[data-testid="stTab"][aria-selected="true"]{background:#fff}
-[data-testid="stTab"][aria-selected="true"] p{color:var(--t900);font-weight:700}
-.react-aria-SelectionIndicator{display:none}
-[data-testid="stTabs"] [role="tabpanel"]{background:#fff;border:1px solid var(--line);border-top:none;border-radius:0 8px 8px 8px;padding:12px}
-/* country chips (st.pills) like his .chip2 */
-[data-testid="stButtonGroup"] button{border-radius:14px!important;border:1px solid var(--line)!important;background:#fff!important;font-size:12px!important;padding:2px 10px!important;min-height:26px!important}
-[data-testid="stButtonGroup"] button *{color:var(--ink)!important;font-size:12px!important}
-[data-testid="stButtonGroup"] button[aria-pressed="true"]{background:var(--t700)!important;border-color:var(--t700)!important}
-[data-testid="stButtonGroup"] button[aria-pressed="true"] *{color:#fff!important}
+.stApp .stButton button,.stApp .stDownloadButton button,.stApp .stFormSubmitButton button,.stApp [data-testid="stBaseButton-secondary"]{{border-radius:6px;border:1px solid var(--t700);background:#fff;color:var(--t900);font-weight:400;min-height:32px;padding:4px 12px}}
+.stApp .stButton button *,.stApp .stDownloadButton button *{{color:var(--t900);font-size:14px}}
+.stApp .stButton button:hover,.stApp .stDownloadButton button:hover,.stApp .stFormSubmitButton button:hover{{background:var(--t50);border-color:var(--t700)}}
+.stApp .stButton button[kind="primary"],.stApp [data-testid="stBaseButton-primary"],.stApp .stFormSubmitButton button[kind="primaryFormSubmit"]{{background:var(--t700)!important;border-color:var(--t700)!important}}
+.stApp .stButton button[kind="primary"] *,.stApp [data-testid="stBaseButton-primary"] *,.stApp .stFormSubmitButton button[kind="primaryFormSubmit"] *{{color:#fff!important}}
+.stApp .stButton button[kind="primary"]:hover,.stApp [data-testid="stBaseButton-primary"]:hover,.stApp .stFormSubmitButton button[kind="primaryFormSubmit"]:hover{{background:var(--t900)!important;border-color:var(--t900)!important}}
+.stApp .stButton button:disabled{{opacity:.5}}
+.stApp .stDownloadButton button{{border-color:var(--ok);background:#dff3e7}} .stApp .stDownloadButton button *{{color:var(--ok)}}
+/* tabs (st.pills in nmi_tabs) like his .tab + .badge */
+.st-key-nmi_tabs [data-testid="stButtonGroup"]{{gap:4px;flex-wrap:wrap}}
+.st-key-nmi_tabs [data-testid="stButtonGroup"] button{{border-radius:8px 8px 0 0!important;border:1px solid var(--line)!important;border-bottom:none!important;background:#e9f1f1!important;padding:8px 16px!important;min-height:38px!important;margin:0!important}}
+.st-key-nmi_tabs [data-testid="stButtonGroup"] button *{{color:var(--mut)!important;font-size:14px!important;font-weight:400}}
+.st-key-nmi_tabs [data-testid="stButtonGroup"] button[aria-pressed="true"]{{background:#fff!important}}
+.st-key-nmi_tabs [data-testid="stButtonGroup"] button[aria-pressed="true"] *{{color:var(--t900)!important;font-weight:700}}
+.st-key-nmi_tabs [data-testid="stButtonGroup"] button code{{background:var(--yel);color:#0d2023!important;border-radius:9px;padding:0 6px;font-size:11px!important;font-weight:700;font-family:Calibri,"Segoe UI",system-ui,sans-serif;margin-left:4px}}
+.st-key-nmi_tabs [data-testid="stButtonGroup"] button code.red{{background:var(--err);color:#fff!important}}
+.st-key-nmi_tabs{{margin-bottom:-14px}}
+/* panel */
+.st-key-nmi_panel{{background:var(--card);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:12px 12px 4px}}
+/* country chips like his .chip2 */
+.st-key-nmi_panel [data-testid="stButtonGroup"] button{{border-radius:14px!important;border:1px solid var(--line)!important;background:#fff!important;padding:2px 10px!important;min-height:24px!important}}
+.st-key-nmi_panel [data-testid="stButtonGroup"] button *{{color:var(--ink)!important;font-size:12px!important;font-weight:400}}
+.st-key-nmi_panel [data-testid="stButtonGroup"] button[aria-pressed="true"]{{background:var(--t700)!important;border-color:var(--t700)!important}}
+.st-key-nmi_panel [data-testid="stButtonGroup"] button[aria-pressed="true"] *{{color:#fff!important}}
+/* the mini months table (his .mini) and the expanded row */
+.st-key-nmi_detail{{background:#fbfdfd;border:1px solid var(--line);border-radius:6px;padding:8px 10px 2px;margin-top:6px}}
+.mini{{border-collapse:collapse;width:100%;margin-top:6px}}
+.mini td{{padding:2px 5px;font-size:11px;text-align:right;border:1px solid var(--line);font-variant-numeric:tabular-nums}}
+.mini td.act{{background:var(--yel-l)}} .mini th{{font-size:10px;text-align:center;padding:2px 4px;color:var(--mut);border:1px solid var(--line);background:var(--t50);font-weight:400}}
+.stpill{{font-size:11px;border-radius:4px;padding:1px 6px;background:var(--yel-l);color:#5b4300;white-space:nowrap}} .stpill.ok{{background:#dff3e7;color:var(--ok)}}
+.sku{{font-family:Consolas,ui-monospace,monospace;font-size:12px}} .pend{{font-style:italic;color:var(--t900)}}
+/* alerts (his .aviso) */
+.aviso{{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-left:4px solid var(--line);background:#fafcfc;margin-bottom:6px;border-radius:0 6px 6px 0;font-size:14px}}
+.aviso.aviso{{border-color:var(--yel)}} .aviso.info{{border-color:var(--t500)}} .aviso.error{{border-color:var(--err);background:#fdf1f0}}
+.aviso code{{background:#eef3f3;padding:0 4px;border-radius:3px;font-size:12px;font-family:Consolas,ui-monospace,monospace}}
+/* excluded table rows */
+.xh{{font-size:12px;color:var(--mut);background:var(--t50);padding:5px 8px;border-bottom:1px solid var(--line)}}
+.xc{{padding:7px 8px;border-bottom:1px solid var(--line);font-size:14px}}
+/* dialogs: his .dh teal title bar, .seg mode cards, dashed pending box */
+[data-testid="stDialog"] [role="dialog"]{{border:1px solid var(--line);border-radius:10px;padding:0!important;overflow:hidden}}
+[data-testid="stDialog"] [role="dialog"]>h2{{background:var(--t900);color:#fff;font-size:15px;font-weight:700;padding:11px 16px;margin:0;line-height:20px}}
+[data-testid="stDialog"] [role="dialog"]>button{{top:8px;right:10px}} [data-testid="stDialog"] [role="dialog"]>button *{{color:#fff!important}}
+[data-testid="stDialog"] [role="dialog"]>div{{padding:14px 16px 12px}}
+.st-key-nmi_addmode .stRadio [role="radiogroup"]{{display:flex;gap:8px;flex-direction:row}}
+.st-key-nmi_addmode .stRadio [role="radiogroup"] label{{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0;cursor:pointer}}
+.st-key-nmi_addmode .stRadio [role="radiogroup"] label:has(input:checked){{border-color:var(--t700);background:var(--t50)}}
+.st-key-nmi_addmode .stRadio label p{{font-size:14px;color:var(--ink)}}
+.st-key-nmi_addmode .stRadio label:has(input:checked)>div:first-child{{background-color:var(--t700)!important;border-color:var(--t700)!important}}
+.stApp .stCheckbox label:has(input:checked)>span:first-child{{background-color:var(--t700)!important;border-color:var(--t700)!important}}
+.pendbox{{border:1px dashed var(--t500);border-radius:8px;padding:6px 10px;margin:8px 0 4px;color:var(--mut);font-size:12px}}
+.st-key-nmi_aera_login{{background:var(--t50);border:1px dashed var(--t500);border-radius:8px;padding:10px 14px 4px;margin-bottom:12px}}
 /* inputs */
-.stApp [data-baseweb="input"]>div,.stApp [data-baseweb="select"]>div,.stApp .stTextInput input,.stApp .stNumberInput input{border-radius:6px;border-color:var(--line)}
-.st-key-nmi_bar{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px 0;margin-bottom:12px}
-.st-key-nmi_aera_login{background:var(--t50);border:1px dashed var(--t500);border-radius:8px;padding:10px 14px 4px;margin-bottom:12px}
-.st-key-nmi_detail{background:#fbfdfd;border:1px solid var(--line);border-radius:8px;padding:10px 12px 4px;margin-top:8px}
-.pendbox{border:1px dashed var(--t500);border-radius:8px;padding:8px 10px;margin:8px 0}
+.stApp [data-baseweb="input"]>div,.stApp [data-baseweb="select"]>div,.stApp .stTextInput input,.stApp .stNumberInput input{{border-radius:6px;border-color:var(--line)}}
+.stApp [data-testid="stToast"]{{background:var(--t900);color:#fff;border-radius:8px}} .stApp [data-testid="stToast"] *{{color:#fff}}
 </style>""", unsafe_allow_html=True)
 
 
@@ -95,14 +120,10 @@ def h(s) -> str:
 
 
 def fmt(v, d=1) -> str:
-    if v is None or (isinstance(v, float) and pd.isna(v)):
+    if v is None or (isinstance(v, float) and math.isnan(v)):
         return ""
     s = f"{float(v):,.{d}f}"
     return s[:-2] if d == 1 and s.endswith(".0") else s
-
-
-def fmt_tam(v) -> str:
-    return "" if v is None or (isinstance(v, float) and pd.isna(v)) else (f"{float(v):g}")
 
 
 def _secret(name: str) -> str:
@@ -172,7 +193,7 @@ if datos["existe"] and (reg.get("auto_check") or {}).get("data_at") != datos["me
     N.save_setting("auto_check", {"data_at": datos["meta"].get("actualizado"), "at": dt.datetime.utcnow().isoformat(timespec="seconds"),
                                   "switched": len(hechos)}, "auto")
     if hechos:
-        st.session_state["nmi_toast"] = "%d pending NMI(s) are now in Adj Forecast and were switched to normal — see Alerts." % len(hechos)
+        st.session_state["nmi_toast_msg"] = "%d pending NMI(s) are now in Adj Forecast and were switched to normal — see Alerts." % len(hechos)
     _after_write()
     st.rerun()
 
@@ -180,21 +201,13 @@ filas, avisos = N.calcular(reg, datos, cyc)
 groups = list(reg["grupos"].keys())
 M = cyc["meses"]
 na, y0 = cyc["n_actual"], cyc["y0"]
-if st.session_state.pop("nmi_toast", ""):
-    st.toast(st.session_state.get("_last_toast", ""))
-
-# ── header (his teal bar with the two chips) ─────────────────────────────────
-chip_cycle = "Orders through %s · forecast from %s%s" % (M[na - 1]["label"] if na else "—", M[na]["label"] if na < 12 else M[12]["label"],
-                                                          " (automatic)" if cyc["auto"] else " (fixed)")
-src_at = src["at"].strftime("%Y-%m-%d %H:%M UTC") if src["at"] else "—"
-chip_data = ("Aera data: %s · %s" % (src_at, "nightly pipeline" if src["source"] == "pipeline" else "Aera pull by " + (src["by"] or "page"))) if datos["existe"] else "No Aera data yet"
-st.markdown(f'<div class="nmi-head"><div class="h1">NMI Updater</div><span class="chip">{h(chip_cycle)}</span><span class="chip">{h(chip_data)}</span></div>',
-            unsafe_allow_html=True)
+y1 = y0 + 1
+n_err = sum(1 for a in avisos if a["nivel"] == "error")
 
 
-# ── dialogs ──────────────────────────────────────────────────────────────────
+# ── dialogs (his <dialog>) ───────────────────────────────────────────────────
 def _nmi_form(n: dict, new: bool, pfx: str, where):
-    """His single form (quick add / add with reason / edit). Returns the dict to save when the person presses Add/Save."""
+    """His single form (quick add, add with reason, edit) → the dict to save."""
     fut = [dict(m, i=i) for i, m in enumerate(M) if i >= na]
     hist = n.get("_hist")
     if hist and hist.get("od"):
@@ -220,17 +233,17 @@ def _nmi_form(n: dict, new: bool, pfx: str, where):
                           format_func=lambda v: "Yes, read from Aera" if v == "en_forecast" else "Not yet (manual volume)", key=f"{pfx}_estado")
     manual, motivo, motivo_txt, tbd = {}, "", "", False
     if estado == "pendiente":
-        where.markdown('<div class="pendbox"><span class="hint">Not in Adj Forecast yet: reason and, if you have it, the manual plan.</span></div>', unsafe_allow_html=True)
+        where.markdown('<div class="pendbox">Not in Adj Forecast yet: the reason is required; the manual plan is optional.</div>', unsafe_allow_html=True)
         e1, e2 = where.columns([1, 2])
         motivo = e1.selectbox("Reason (required)", [""] + N.MOTIVOS, index=([""] + N.MOTIVOS).index(n.get("motivo", "")) if n.get("motivo") in N.MOTIVOS else 0,
                               key=f"{pfx}_motivo", format_func=lambda v: v or "— choose —")
         motivo_txt = e2.text_input("Explanation (required if the reason is “Other”)", value=n.get("motivo_texto", ""), key=f"{pfx}_mtxt")
-        tbd = where.checkbox("Launch expected Apr-%d (TBD) when there is no volume" % (y0 + 1), value=bool(n.get("lanz_tbd")), key=f"{pfx}_tbd")
+        tbd = where.checkbox("Launch expected Apr-%d (TBD) when there is no volume" % y1, value=bool(n.get("lanz_tbd")), key=f"{pfx}_tbd")
         q1, q2, q3, q4 = where.columns([1, 1, 1, 1])
         qvol = q1.number_input("Monthly volume (9L cases)", min_value=0.0, step=10.0, value=0.0, key=f"{pfx}_qvol")
         qfrom = q2.selectbox("From", [m["i"] for m in fut], format_func=lambda i: M[i]["label"], key=f"{pfx}_qfrom")
         qto = q3.selectbox("To", [m["i"] for m in fut], index=len(fut) - 1, format_func=lambda i: M[i]["label"], key=f"{pfx}_qto")
-        q4.markdown('<div style="height:28px"></div>', unsafe_allow_html=True)
+        q4.markdown('<div style="height:26px"></div>', unsafe_allow_html=True)
         if q4.button("Fill months", key=f"{pfx}_qfill", use_container_width=True):
             for m in fut:
                 st.session_state[f"{pfx}_m_{m['y']}-{m['m']:02d}"] = float(qvol) if qfrom <= m["i"] <= qto else 0.0
@@ -269,9 +282,9 @@ def _search_ui(default_group: str, pfx: str):
         st.markdown('<p class="hint">No results.</p>', unsafe_allow_html=True)
         return
     df = pd.DataFrame([{"Country": a["pais"], "SKU": a["sku"], "Description": a["desc"] or a["subbrand"], "Sub brand": a["subbrand"], "L": a["tamano"],
-                        f"Forecast {y0}": round(a["fc"].get(str(y0), 0.0), 1), f"Forecast {y0 + 1}": round(a["fc"].get(str(y0 + 1), 0.0), 1),
+                        f"Forecast {y0}": round(a["fc"].get(str(y0), 0.0), 1), f"Forecast {y1}": round(a["fc"].get(str(y1), 0.0), 1),
                         f"Orders {y0 - 1}": round(a["od"].get(str(y0 - 1), 0.0), 1), f"Orders {y0}": round(a["od"].get(str(y0), 0.0), 1),
-                        "In list": "already in the list" if a["registrado"] else ("excluded · " + a["excluido"] if a["excluido"] else "")} for a in res])
+                        "": "already in the list" if a["registrado"] else ("excluded · " + a["excluido"] if a["excluido"] else "")} for a in res])
     ev = st.dataframe(df, use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key=f"{pfx}_sres",
                       height=min(380, 38 + 35 * len(df)),
                       column_config={c: st.column_config.NumberColumn(c, format="localized") for c in df.columns if c.startswith(("Forecast", "Orders"))})
@@ -285,7 +298,7 @@ def _search_ui(default_group: str, pfx: str):
         elif st.button("Add %s · %s…" % (a["sku"], a["pais"]), type="primary", key=f"{pfx}_sadd"):
             tc = lambda s: " ".join(w.capitalize() for w in str(s or "").lower().split())
             st.session_state["nmi_add_prefill"] = {"estado": "en_forecast", "grupo": g, "pais": a["pais"], "sku": a["sku"], "nombre": tc(a["desc"] or a["subbrand"]),
-                                                   "tamano": a["tamano"], "tipo": "CAL26" if "CAL" in a["sku"].upper() and any(ch.isdigit() for ch in a["sku"]) and "CAL2" in a["sku"].upper() else "NMI",
+                                                   "tamano": a["tamano"], "tipo": "CAL26" if "CAL2" in a["sku"].upper() else "NMI",
                                                    "alias": [], "manual": {}, "_hist": a, "_excl": a["excluido"]}
             st.rerun(scope="fragment")
 
@@ -295,10 +308,11 @@ def dlg_add(default_group: str):
     pfx = "nmi_add_%s" % st.session_state.get("nmi_add_nonce", 0)
     pre = st.session_state.get("nmi_add_prefill")
     if pre is None:
-        mode = st.radio("mode", ["The SKU already exists in Adj Forecast — search for it and add it in two clicks.",
-                                 "It is not in Adj Forecast yet — missing SKU, RunStat pending or another reason (required)."],
-                        key=f"{pfx}_mode", label_visibility="collapsed")
-        if mode.startswith("The SKU"):
+        with st.container(key="nmi_addmode"):
+            mode = st.radio("mode", ["**The SKU already exists in Adj Forecast**  \nSearch for it and add it in two clicks.",
+                                     "**It is not in Adj Forecast yet**  \nMissing SKU, RunStat pending or another reason (required)."],
+                            key=f"{pfx}_mode", label_visibility="collapsed")
+        if mode.startswith("**The SKU"):
             _search_ui(default_group, pfx)
             if st.button("Cannot find it: add it by typing the SKU", key=f"{pfx}_manual"):
                 st.session_state["nmi_add_prefill"] = {"estado": "en_forecast", "grupo": default_group, "tipo": "NMI", "alias": [], "manual": {}}
@@ -312,21 +326,21 @@ def dlg_add(default_group: str):
             st.rerun(scope="fragment")
     d = _nmi_form(pre, True, pfx + "_f", st)
     err = st.empty()
-    b1, b2 = st.columns([1, 5])
-    if b1.button("Add", type="primary", key=f"{pfx}_ok", use_container_width=True):
+    b1, b2, b3 = st.columns([4, 1, 1])
+    if b3.button("Add", type="primary", key=f"{pfx}_ok", use_container_width=True):
         if _need_author(err):
             return
         try:
-            r2 = _registry()
-            n = N.add_nmi(r2, d, _author())
+            n = N.add_nmi(_registry(), d, _author())
             st.session_state.pop("nmi_add_prefill", None)
             st.session_state["nmi_add_nonce"] = st.session_state.get("nmi_add_nonce", 0) + 1
             st.session_state["nmi_toast_msg"] = "NMI added: %s (%s). Its numbers come from the next data load." % (n["nombre"], n["pais"])
+            st.session_state["nmi_tab"] = d["grupo"]
             refresh_all()
             st.rerun()
         except ValueError as e:
             err.error(str(e))
-    if b2.button("Cancel", key=f"{pfx}_cancel"):
+    if b2.button("Cancel", key=f"{pfx}_cancel", use_container_width=True):
         st.session_state.pop("nmi_add_prefill", None)
         st.rerun()
 
@@ -339,8 +353,20 @@ def dlg_edit(nid: str):
     pfx = f"nmi_edit_{nid}_{st.session_state.get('nmi_edit_nonce', 0)}"
     d = _nmi_form(n, False, pfx, st)
     err = st.empty()
-    b1, b2, b3 = st.columns([1, 2.4, 3])
-    if b1.button("Save", type="primary", key=f"{pfx}_ok", use_container_width=True):
+    b0, b1, b2, b3 = st.columns([2.2, 2.4, 1, 1])
+    if n["estado"] == "pendiente" and n["sku"] and b1.button("It is now in Adj Forecast: switch to normal", key=f"{pfx}_norm", use_container_width=True):
+        if _need_author(err):
+            return
+        try:
+            N.normalize_nmi(_registry(), nid, _author())
+            st.session_state["nmi_toast_msg"] = "Switched to normal: it now reads from Adj Forecast."
+            refresh_all(); st.rerun()
+        except ValueError as e:
+            err.error(str(e))
+    if b2.button("Cancel", key=f"{pfx}_cancel", use_container_width=True):
+        st.session_state["nmi_edit_nonce"] = st.session_state.get("nmi_edit_nonce", 0) + 1
+        st.rerun()
+    if b3.button("Save", type="primary", key=f"{pfx}_ok", use_container_width=True):
         if _need_author(err):
             return
         try:
@@ -350,18 +376,6 @@ def dlg_edit(nid: str):
             refresh_all(); st.rerun()
         except ValueError as e:
             err.error(str(e))
-    if n["estado"] == "pendiente" and n["sku"] and b2.button("It is now in Adj Forecast: switch to normal", key=f"{pfx}_norm", use_container_width=True):
-        if _need_author(err):
-            return
-        try:
-            N.normalize_nmi(_registry(), nid, _author())
-            st.session_state["nmi_toast_msg"] = "Switched to normal: it now reads from Adj Forecast."
-            refresh_all(); st.rerun()
-        except ValueError as e:
-            err.error(str(e))
-    if b3.button("Cancel", key=f"{pfx}_cancel"):
-        st.session_state["nmi_edit_nonce"] = st.session_state.get("nmi_edit_nonce", 0) + 1
-        st.rerun()
 
 
 @st.dialog("Remove NMI")
@@ -375,8 +389,10 @@ def dlg_remove(nid: str):
     texto = st.text_input("Explanation (required if “Other”)", key=f"nmi_rm_{nid}_t")
     st.markdown('<p class="hint">If it has a SKU, it is saved in “Excluded” so that the decision that it is not an NMI is remembered.</p>', unsafe_allow_html=True)
     err = st.empty()
-    b1, b2 = st.columns([1, 4])
-    if b1.button("Remove", type="primary", key=f"nmi_rm_{nid}_ok", use_container_width=True):
+    b0, b1, b2 = st.columns([3, 1, 1])
+    if b1.button("Cancel", key=f"nmi_rm_{nid}_c", use_container_width=True):
+        st.rerun()
+    if b2.button("Remove", type="primary", key=f"nmi_rm_{nid}_ok", use_container_width=True):
         if _need_author(err):
             return
         try:
@@ -385,8 +401,6 @@ def dlg_remove(nid: str):
             refresh_all(); st.rerun()
         except ValueError as e:
             err.error(str(e))
-    if b2.button("Cancel", key=f"nmi_rm_{nid}_c"):
-        st.rerun()
 
 
 @st.dialog("Cycle")
@@ -395,8 +409,10 @@ def dlg_cycle():
     v = st.text_input("Fix the last closed month (YYYY-MM). Empty = automatic", value="" if cyc["auto"] else cyc["ultimo_cerrado"],
                       placeholder=cyc["ultimo_cerrado"], key="nmi_cyc_in")
     err = st.empty()
-    b1, b2 = st.columns([1, 4])
-    if b1.button("Save", type="primary", key="nmi_cyc_ok", use_container_width=True):
+    b0, b1, b2 = st.columns([3, 1, 1])
+    if b1.button("Cancel", key="nmi_cyc_c", use_container_width=True):
+        st.rerun()
+    if b2.button("Save", type="primary", key="nmi_cyc_ok", use_container_width=True):
         if _need_author(err):
             return
         try:
@@ -404,34 +420,58 @@ def dlg_cycle():
             refresh_all(); st.rerun()
         except ValueError as e:
             err.error(str(e))
-    if b2.button("Cancel", key="nmi_cyc_c"):
-        st.rerun()
 
 
-# ── the action bar (his .bar) ────────────────────────────────────────────────
+# ── header (his <header>: title + cycle chip (clickable) + data chip) ────────
+chip_cycle = "Orders through %s · forecast from %s%s" % (M[na - 1]["label"] if na else "—", M[na]["label"] if na < 12 else M[12]["label"],
+                                                          " (automatic)" if cyc["auto"] else " (fixed)")
+src_at = src["at"].strftime("%Y-%m-%d %H:%M") if src["at"] else "—"
+chip_data = ("Aera data: %s UTC · %s" % (src_at, "nightly pipeline" if src["source"] == "pipeline" else "Aera pull by " + (src["by"] or "page"))) if datos["existe"] else "No Aera data yet"
 if st.session_state.get("nmi_toast_msg"):
     st.toast(st.session_state.pop("nmi_toast_msg"))
+with st.container(key="nmi_head"):
+    h0, h1, h2, h3 = st.columns([1.0, 3.1, 4.2, 3.6])
+    h0.markdown('<div class="h1">NMI Updater</div>', unsafe_allow_html=True)
+    if h1.button(chip_cycle, key="nmi_chip_cycle", help="Change the last closed month"):
+        dlg_cycle()
+    h2.markdown('<span class="chip">%s</span>' % h(chip_data), unsafe_allow_html=True)
+
+# ── action bar (his .bar) ────────────────────────────────────────────────────
 with st.container(key="nmi_bar"):
-    b0, b1, b2, b3, b4 = st.columns([1.3, 1.1, 0.9, 1.4, 3.3])
+    b0, b1, b2, b3, b4 = st.columns([1.3, 2.6, 0.9, 1.4, 0.2])
     user, pwd = _secret("AERA_USERNAME"), _secret("AERA_PASSWORD")
     app_creds = bool(user and pwd)
     if not app_creds:
         user, pwd = st.session_state.get("nmi_aera_user", ""), st.session_state.get("nmi_aera_pwd", "")
     go_flag = st.session_state.pop("nmi_aera_go", False)
-    go_aera = b0.button("⟳ Update from Aera", type="primary", use_container_width=True,
+    go_aera = b0.button("Update from Aera", type="primary", use_container_width=True,
                         help="Downloads Adj Forecast and Order History for the registry SKUs plus the SKU catalogue (his two ZZZZZ reports, read only, 1–2 min)."
                              + ("" if app_creds else " Asks for your Aera login the first time in a session.")) or go_flag
-    if b1.button("+ Add NMI", use_container_width=True):
+    b1.markdown('<div class="hint" style="padding-top:7px">%d NMIs · %d alert%s%s · 9L cases · %s</div>'
+                % (len(filas), len(avisos), "" if len(avisos) == 1 else "s", (" (%d errors)" % n_err) if n_err else "",
+                   "numbers from the nightly pipeline" if src["source"] == "pipeline" else "numbers from the last Aera pull"), unsafe_allow_html=True)
+    if b2.button("+ Add NMI", type="primary", use_container_width=True):
         st.session_state.pop("nmi_add_prefill", None)
         st.session_state["nmi_add_nonce"] = st.session_state.get("nmi_add_nonce", 0) + 1
-        dlg_add(st.session_state.get("nmi_last_group", groups[0]))
-    if b2.button("Cycle…", use_container_width=True, help="Fix or release the last closed month"):
-        dlg_cycle()
-    st.session_state["nmi_author"] = b3.text_input("Author", value=st.session_state.get("nmi_author", ""), placeholder="Your name",
+        dlg_add(st.session_state.get("nmi_tab") if st.session_state.get("nmi_tab") in groups else groups[0])
+    st.session_state["nmi_author"] = b3.text_input("Author", value=st.session_state.get("nmi_author", ""), placeholder="Author (your name)",
                                                    label_visibility="collapsed").strip()
-    b4.markdown('<div class="hint" style="padding-top:8px">%s · %d NMIs · %d alerts%s · 9L cases</div>'
-                % (h(chip_data), len(filas), len(avisos), (" (%d errors)" % sum(1 for a in avisos if a["nivel"] == "error")) if any(a["nivel"] == "error" for a in avisos) else ""),
-                unsafe_allow_html=True)
+    xcols = st.columns(len(groups) + 1)
+    for col, g in zip(xcols, groups):
+        done = st.session_state.get(f"nmi_xlsx_{g}")
+        if done:
+            fn, data, when = done
+            col.download_button("⬇ %s" % g, data=data, file_name=fn, key=f"nmi_dl_{g}", use_container_width=True,
+                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", help="%s · generated %s" % (fn, when))
+        elif col.button("Generate Excel %s" % g, key=f"nmi_xls_{g}", use_container_width=True, disabled=not datos["existe"]):
+            fn, data = X.build(reg, filas, avisos, datos["meta"], cyc, g)
+            st.session_state[f"nmi_xlsx_{g}"] = (fn, data, dt.datetime.now().strftime("%H:%M"))
+            st.rerun()
+    if any(st.session_state.get(f"nmi_xlsx_{g}") for g in groups):
+        if xcols[-1].button("↺ reset", key="nmi_xls_reset", use_container_width=True, help="Hide the downloads and show the Generate buttons again"):
+            for g in groups:
+                st.session_state.pop(f"nmi_xlsx_{g}", None)
+            st.rerun()
 
 # ── Update from Aera (app secret, or the person's own login kept in this session) ──
 if go_aera and not (user and pwd):
@@ -439,9 +479,9 @@ if go_aera and not (user and pwd):
     go_aera = False
 if go_aera:
     try:
-        with st.status("⟳ Aera · Adj Forecast + Order History for %d SKUs" % len(N.materiales_de_registro(reg)[1]), expanded=True) as status:
-            meta = N.update_from_aera(_registry(), user, pwd, by=_author() or (user if not app_creds else "page"),
-                                      progress=lambda f, t: status.write(f"{f:.0%} · {t}"), log=lambda m: status.write(m))
+        with st.status("Aera · Adj Forecast + Order History for %d SKUs" % len(N.materiales_de_registro(reg)[1]), expanded=True) as status:
+            N.update_from_aera(_registry(), user, pwd, by=_author() or (user if not app_creds else "page"),
+                               progress=lambda f, t: status.write(f"{f:.0%} · {t}"), log=lambda m: status.write(m))
             fresh = N.load_data(_registry(), N.data_source())
             hechos = N.auto_normalize(_registry(), fresh, by="auto after Aera pull")
             status.update(label="Done", state="complete")
@@ -472,9 +512,9 @@ if st.session_state.get("nmi_aera_prompt"):
             l1, l2, l3, l4 = st.columns([1.6, 1.6, 1.1, 0.8])
             u_in = l1.text_input("Aera user", value=st.session_state.get("nmi_aera_user", ""), placeholder="name@company.com")
             p_in = l2.text_input("Aera password", type="password")
-            l3.markdown('<div style="height:28px"></div>', unsafe_allow_html=True)
+            l3.markdown('<div style="height:26px"></div>', unsafe_allow_html=True)
             ok = l3.form_submit_button("Log in & update", type="primary", use_container_width=True)
-            l4.markdown('<div style="height:28px"></div>', unsafe_allow_html=True)
+            l4.markdown('<div style="height:26px"></div>', unsafe_allow_html=True)
             cancel = l4.form_submit_button("Cancel", use_container_width=True)
         if cancel:
             st.session_state["nmi_aera_prompt"] = False
@@ -489,6 +529,25 @@ if st.session_state.get("nmi_aera_prompt"):
                 st.rerun()
 
 
+# ── tabs with his count badges (st.pills styled as his .tab) ─────────────────
+def _tab_label(k: str) -> str:
+    if k == "avisos":
+        return "Alerts `%d`" % len(avisos)
+    if k == "excl":
+        return "Excluded `%d`" % len(reg.get("excluidos", []))
+    return "%s `%d`" % (k, sum(1 for f in filas if f["grupo"] == k))
+
+
+tab_keys = groups + ["avisos", "excl"]
+if st.session_state.get("nmi_tab") not in tab_keys:
+    st.session_state["nmi_tab"] = groups[0]
+if n_err:   # his .badge.red on the Alerts tab (second-to-last pill) when there are errors
+    st.markdown('<style>.st-key-nmi_tabs [data-testid="stButtonGroup"]>div>button:nth-last-child(2) code{background:var(--err)!important;color:#fff!important}</style>',
+                unsafe_allow_html=True)
+with st.container(key="nmi_tabs"):
+    tab = st.pills("tabs", tab_keys, format_func=_tab_label, key="nmi_tab", label_visibility="collapsed") or groups[0]
+
+
 # ── panels ───────────────────────────────────────────────────────────────────
 def _months_table(f: dict) -> str:
     head = "".join(f"<th>{m['label']}</th>" for m in M)
@@ -498,14 +557,14 @@ def _months_table(f: dict) -> str:
 
 def _detail(f: dict, where):
     st_txt = ("Pending · %s%s" % (f["motivo"], ": " + f["motivo_texto"] if f["motivo"] == "Other" else "")) if f["estado"] == "pendiente" else "In forecast"
-    where.markdown('<b>%s</b> · %s · <span class="sku">%s</span>%s · <span class="stpill %s">%s</span> · %s%s'
-                   % (h(f["nombre"]), h(f["pais"]), h(f["sku"] or "(no SKU)"),
+    where.markdown('<span class="%s"><b>%s</b></span> · %s · <span class="sku">%s</span>%s · <span class="stpill %s">%s</span> · %s%s'
+                   % ("pend" if f["estado"] == "pendiente" else "", h(f["nombre"]), h(f["pais"]), h(f["sku"] or "(no SKU)"),
                       (' <span class="hint">+ %s</span>' % h(", ".join(f["alias"]))) if f.get("alias") else "",
                       "ok" if f["estado"] == "en_forecast" else "", h(st_txt), h(f["tipo"]),
                       (' · <span class="hint">%s</span>' % h(f["nota"])) if f.get("nota") else ""), unsafe_allow_html=True)
     where.markdown(_months_table(f), unsafe_allow_html=True)
     where.markdown('<p class="hint" style="margin:4px 0 0">Yellow = orders (closed months). %s</p>' % h(f["nota2027"]), unsafe_allow_html=True)
-    c1, c2, c3, c4 = where.columns([1, 1, 2.2, 4])
+    c1, c2, c3, c4 = where.columns([0.9, 0.9, 2.4, 4])
     if c1.button("✎ Edit", key=f"nmi_ed_{f['id']}", use_container_width=True):
         st.session_state["nmi_edit_nonce"] = st.session_state.get("nmi_edit_nonce", 0) + 1
         dlg_edit(f["id"])
@@ -521,24 +580,15 @@ def _detail(f: dict, where):
                 where.error(str(e))
 
 
+SEC_TITLES = {"NMI": "NMIs — New Market Inputs", "CAL26": "CAL26 — Calavera (one-shot NMIs)"}
+
+
 def group_panel(g: str):
     G = reg["grupos"][g]
     mine = [f for f in filas if f["grupo"] == g]
-    n_err = sum(1 for a in avisos if a.get("grupo") == g and a["nivel"] == "error")
-    n_al = sum(1 for a in avisos if a.get("grupo") == g)
-    t1, t2, t3 = st.columns([4, 1.1, 1.1])
-    t1.markdown('<div class="hint" style="padding-top:8px">File: <b>%s</b> · %sSub-segment %s · <b>%d</b> NMIs%s</div>'
-                % (h(X.filename(reg, cyc, g)), ("BU %s · Region %s · " % (h(G["bu"]), h(G["region"]))) if G.get("bu") else "",
-                   h(", ".join(G["subsegmentos"])), len(mine),
-                   (' · <span class="badge %s">%d alert%s</span>' % ("red" if n_err else "", n_al, "s" if n_al != 1 else "")) if n_al else ""),
+    st.markdown('<div class="hint">File: <b>%s</b> · %sSub-segment %s</div>'
+                % (h(X.filename(reg, cyc, g)), ("BU %s · Region %s · " % (h(G["bu"]), h(G["region"]))) if G.get("bu") else "", h(", ".join(G["subsegmentos"]))),
                 unsafe_allow_html=True)
-    if t2.button("Generate Excel", key=f"nmi_xls_{g}", use_container_width=True, disabled=not datos["existe"]):
-        fn, data = X.build(reg, filas, avisos, datos["meta"], cyc, g)
-        st.session_state[f"nmi_xlsx_{g}"] = (fn, data, dt.datetime.now().strftime("%H:%M"))
-    if st.session_state.get(f"nmi_xlsx_{g}"):
-        fn, data, when = st.session_state[f"nmi_xlsx_{g}"]
-        t3.download_button("⬇ Download .xlsx", data=data, file_name=fn, key=f"nmi_dl_{g}", use_container_width=True,
-                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", help="%s · generated %s" % (fn, when))
     countries = []
     for f in mine:
         if f["pais"] not in countries:
@@ -548,36 +598,65 @@ def group_panel(g: str):
     if not shown:
         st.markdown('<p class="hint">No NMIs registered for this group.</p>', unsafe_allow_html=True)
         return
-    y1 = y0 + 1
-    df = pd.DataFrame([{"Country": f["pais"], "Sub brand": f["nombre"], "Size (L)": f["tamano"], "SKU": (f["sku"] or "(no SKU)") + (" +" + ", ".join(f["alias"]) if f.get("alias") else ""),
-                        "Type": f["tipo"], "Status": ("Pending · %s" % f["motivo"]) if f["estado"] == "pendiente" else "In forecast",
-                        "YTD": round(f["ytd"], 1), "YTG": round(f["ytg"], 1), str(y0): round(f["y1"], 1), str(y1): round(f["y2"], 1), "Note %d" % y1: f["nota2027"]}
-                       for f in shown])
-    pend_idx = [i for i, f in enumerate(shown) if f["estado"] == "pendiente"]
-    sty = df.style.apply(lambda row: ["color: #065D63; font-weight: 600" if row.name in pend_idx else "" for _ in row], axis=1)
-    cfg = {c: st.column_config.NumberColumn(c, format="localized") for c in ("YTD", "YTG", str(y0), str(y1))}
-    cfg["Size (L)"] = st.column_config.NumberColumn("Size (L)", format="%g")
-    cfg["Note %d" % y1] = st.column_config.TextColumn("Note %d" % y1, width="large")
-    ev = st.dataframe(sty, use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key=f"nmi_tbl_{g}_{pf}",
-                      height=min(560, 38 + 35 * len(df)), column_config=cfg)
-    # his subtotal / total rows
-    strip = '<table class="nmi"><tr><th style="width:46%%">&nbsp;</th><th class="n">YTD</th><th class="n">YTG</th><th class="n">%d</th><th class="n">%d</th></tr>' % (y0, y1)
-    for tipo, label in (("NMI", "Subtotal NMIs"), ("CAL26", "Subtotal CAL26")):
+    # his table: section rows, data rows, subtotal rows, total row — in one grid
+    C_YTD, C_YTG, C_Y0, C_Y1, C_NOTE = "YTD", "YTG", str(y0), str(y1), "Note %d" % y1
+    cols = ["Country", "Sub brand", "Size (L)", "SKU", "Status", C_YTD, C_YTG, C_Y0, C_Y1, C_NOTE]
+    recs, kinds, refs = [], [], []
+    for tipo in ("NMI", "CAL26"):
         rows = [f for f in shown if f["tipo"] == tipo]
-        if rows:
-            t = {k: sum(f[k] for f in rows) for k in ("ytd", "ytg", "y1", "y2")}
-            strip += '<tr class="sub"><td>%s%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td></tr>' % (
-                label, "" if pf == "All" else " · " + h(pf), fmt(t["ytd"]), fmt(t["ytg"]), fmt(t["y1"]), fmt(t["y2"]))
+        if not rows:
+            continue
+        recs.append({c: "" for c in cols} | {"Country": SEC_TITLES[tipo]}); kinds.append("sec"); refs.append(None)
+        for f in rows:
+            recs.append({"Country": f["pais"], "Sub brand": f["nombre"], "Size (L)": "" if f["tamano"] is None else f"{f['tamano']:g}",
+                         "SKU": (f["sku"] or "(no SKU)") + (" +" + ", ".join(f["alias"]) if f.get("alias") else ""),
+                         "Status": ("Pending · %s" % f["motivo"]) if f["estado"] == "pendiente" else "In forecast",
+                         C_YTD: fmt(f["ytd"]) or "0", C_YTG: fmt(f["ytg"]) or "0", C_Y0: fmt(f["y1"]) or "0", C_Y1: fmt(f["y2"]) or "0", C_NOTE: f["nota2027"]})
+            kinds.append("pend" if f["estado"] == "pendiente" else "row"); refs.append(f)
+        t = {k: sum(f[k] for f in rows) for k in ("ytd", "ytg", "y1", "y2")}
+        recs.append({c: "" for c in cols} | {"Country": "Subtotal %s" % ("NMIs" if tipo == "NMI" else "CAL26"), C_YTD: fmt(t["ytd"]) or "0",
+                                              C_YTG: fmt(t["ytg"]) or "0", C_Y0: fmt(t["y1"]) or "0", C_Y1: fmt(t["y2"]) or "0"})
+        kinds.append("sub"); refs.append(None)
     T = N.totales(filas, g)
-    strip += '<tr class="tot"><td>TOTAL %s (all countries)</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td><td class="n">%s</td></tr></table>' % (
-        h(G["titulo"]), fmt(T["ytd"]), fmt(T["ytg"]), fmt(T["y1"]), fmt(T["y2"]))
-    st.markdown(strip, unsafe_allow_html=True)
+    recs.append({c: "" for c in cols} | {"Country": "TOTAL %s (all countries)" % G["titulo"], C_YTD: fmt(T["ytd"]) or "0", C_YTG: fmt(T["ytg"]) or "0",
+                                          C_Y0: fmt(T["y1"]) or "0", C_Y1: fmt(T["y2"]) or "0"})
+    kinds.append("tot"); refs.append(None)
+    df = pd.DataFrame(recs, columns=cols)
+
+    def row_style(row):
+        k = kinds[row.name]
+        if k == "sec":
+            return [f"background-color: {T900}; color: #ffffff; font-weight: 700"] * len(row)
+        if k == "sub":
+            return [f"background-color: {T50}; color: {T900}; font-weight: 700"] * len(row)
+        if k == "tot":
+            return [f"background-color: {T700}; color: #ffffff; font-weight: 700"] * len(row)
+        out = []
+        for c in row.index:
+            if c == "Status":
+                out.append(f"background-color: {YEL_L}; color: #5b4300" if k == "pend" else "background-color: #dff3e7; color: {OK}".replace("{OK}", "#1b7a43"))
+            elif k == "pend" and c in ("Sub brand", "SKU"):
+                out.append(f"color: {T900}; font-style: italic")
+            elif c in (C_Y0, C_Y1):
+                out.append("font-weight: 700")
+            else:
+                out.append("")
+        return out
+
+    sty = df.style.apply(row_style, axis=1)
+    cfg = {"Country": st.column_config.TextColumn("Country", width="medium"), "Sub brand": st.column_config.TextColumn("Sub brand", width="large"),
+           "Size (L)": st.column_config.TextColumn("Size (L)", width="small", alignment="right"), "Status": st.column_config.TextColumn("Status", width="medium"),
+           C_YTD: st.column_config.TextColumn(C_YTD, width="small", alignment="right"), C_YTG: st.column_config.TextColumn(C_YTG, width="small", alignment="right"),
+           C_Y0: st.column_config.TextColumn(C_Y0, width="small", alignment="right"), C_Y1: st.column_config.TextColumn(C_Y1, width="small", alignment="right"),
+           C_NOTE: st.column_config.TextColumn(C_NOTE, width="large")}
+    ev = st.dataframe(sty, use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key=f"nmi_tbl_{g}_{pf}",
+                      height=min(620, 38 + 35 * len(df)), column_config=cfg)
     st.markdown('<p class="hint">9L cases. YTD = orders from January to the last closed month · YTG = forecast from the current month to December. '
-                'Select a row to see its 24 months, edit or remove it.</p>', unsafe_allow_html=True)
-    rows = [i for i in ev.selection.rows if i < len(shown)]      # a remembered selection may outlive a removed row
-    if rows:
+                'Select an NMI row to see its 24 months (yellow = orders), edit it or remove it.</p>', unsafe_allow_html=True)
+    sel = [i for i in ev.selection.rows if i < len(refs) and refs[i] is not None]
+    if sel:
         with st.container(key="nmi_detail"):
-            _detail(shown[rows[0]], st)
+            _detail(refs[sel[0]], st)
 
 
 def alerts_panel():
@@ -614,14 +693,17 @@ def excluded_panel():
         st.markdown('<p class="hint">No excluded SKUs.</p>', unsafe_allow_html=True)
         return
     st.markdown('<p class="hint">SKUs that were decided are NOT NMIs (SKU updates, core products…). They are remembered so they are not suggested again.</p>', unsafe_allow_html=True)
-    df = pd.DataFrame([{"Group": e["grupo"], "Country": e["pais"], "SKU": e["sku"], "Description": e.get("nombre", ""),
-                        "Reason": e["motivo"] + (" — " + e["texto"] if e.get("texto") else ""), "Date": e.get("fecha", "")} for e in ex])
-    ev = st.dataframe(df, use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key="nmi_tbl_excl",
-                      height=min(500, 38 + 35 * len(df)))
-    rows = [i for i in ev.selection.rows if i < len(ex)]
-    if rows:
-        e = ex[rows[0]]
-        if st.button("Back to NMI: %s · %s" % (e["sku"], e["pais"]), key="nmi_excl_restore"):
+    widths = [1.2, 1.2, 1.3, 2.6, 2.8, 1, 1.2]
+    hd = st.columns(widths)
+    for col, t in zip(hd, ["Group", "Country", "SKU", "Description", "Reason", "Date", ""]):
+        col.markdown('<div class="xh">%s</div>' % t, unsafe_allow_html=True)
+    for i, e in enumerate(ex):
+        cs = st.columns(widths)
+        vals = [e["grupo"], e["pais"], '<span class="sku">%s</span>' % h(e["sku"]), e.get("nombre", ""),
+                e["motivo"] + (" — " + e["texto"] if e.get("texto") else ""), e.get("fecha", "")]
+        for col, v, raw in zip(cs, vals, [False, False, True, False, False, False]):
+            col.markdown('<div class="xc">%s</div>' % (v if raw else h(v)), unsafe_allow_html=True)
+        if cs[6].button("Back to NMI", key=f"nmi_excl_{i}", use_container_width=True):
             if not _need_author():
                 try:
                     N.restore_excluded(_registry(), e["grupo"], e["pais"], e["sku"], _author())
@@ -631,16 +713,14 @@ def excluded_panel():
                     st.error(str(e2))
 
 
-tabs = st.tabs(groups + ["Alerts", "Excluded"])
-for tab, g in zip(tabs[:len(groups)], groups):
-    with tab:
-        group_panel(g)
-with tabs[len(groups)]:
-    alerts_panel()
-with tabs[len(groups) + 1]:
-    excluded_panel()
+with st.container(key="nmi_panel"):
+    if tab == "avisos":
+        alerts_panel()
+    elif tab == "excl":
+        excluded_panel()
+    else:
+        group_panel(tab)
 
-st.markdown('<p class="hint" style="margin-top:18px">Closed months come from Order History; the current month onwards from Adj Forecast. '
-            'Pending NMIs (not yet in Adj Forecast) use the manual volume and need a reason. Numbers: %s. '
-            'The list is shared by everyone who uses this page; every change carries its author.</p>'
-            % h(chip_data), unsafe_allow_html=True)
+st.markdown('<p class="hint" style="margin-top:14px">Closed months come from Order History; the current month onwards from Adj Forecast. '
+            'Pending NMIs (not yet in Adj Forecast) use the manual volume and need a reason. The list is shared by everyone who uses this page; '
+            'every change carries its author.</p>', unsafe_allow_html=True)
